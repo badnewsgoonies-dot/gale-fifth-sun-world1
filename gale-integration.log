@@ -1,0 +1,2730 @@
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8cfe-1550-7191-b249-99a192816b62
+--------
+user
+Objective: Integrate all systems and write the final game loop for "Gale of the Fifth Sun".
+
+You own the `src/` directory root. Your job is to wire all 3 phases together.
+
+Core requirements:
+1. Update `src/main.ts` to instantiate the Phaser Game instance using the configuration exported from `src/scenes/index.ts`.
+2. Ensure the Main loop ties together the Beat Manager (synced to audio), Physics Engine, Input, Combat, and Enemy logic inside `GameScene`'s `update()` method.
+3. Hook up the audio manager to trigger correct SFX on combat events.
+4. Hook up the UI HUD to the player state and beat manager.
+5. Provide a working, playable browser experience when `npm run dev` is executed.
+6. Pure TypeScript logic. Read from all `src/*/index.ts` files to use the systems.
+7. Write at least 1 integration test in `tests/integration/` using Vitest to verify all components can instantiate without throwing.
+
+Export the integration logic or simply leave `main.ts` running the game.
+deprecated: `collab` is deprecated. Use `[features].multi_agent` instead.
+  Enable it with `--enable multi_agent` or `[features].multi_agent` in config.toml. See https://github.com/openai/codex/blob/main/docs/config.md#feature-flags for details.
+mcp: shellui starting
+mcp: memory starting
+mcp: codex_apps starting
+mcp: memory ready
+mcp: shellui ready
+mcp: codex_apps ready
+mcp startup: ready: memory, shellui, codex_apps
+
+thinking
+**Confirming web game skill use**
+codex
+I’ll integrate the game systems end-to-end in `src/` and add an integration test, and I’m using the `develop-web-game` skill because this is a web game loop wiring task. First I’m going to read the existing scene/system exports and current `main.ts` so we can wire them correctly with minimal churn.
+
+thinking
+**Retrieving skill file content**
+exec
+/bin/bash -lc "sed -n '1,220p' /home/geni/.codex/skills/develop-web-game/SKILL.md" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+---
+name: "develop-web-game"
+description: "Use when Codex is building or iterating on a web game (HTML/JS) and needs a reliable development + testing loop: implement small changes, run a Playwright-based test script with short input bursts and intentional pauses, inspect screenshots/text, and review console errors with render_game_to_text."
+---
+
+
+# Develop Web Game
+
+Build games in small steps and validate every change. Treat each iteration as: implement → act → pause → observe → adjust.
+
+## Skill paths (set once)
+
+```bash
+export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+export WEB_GAME_CLIENT="$CODEX_HOME/skills/develop-web-game/scripts/web_game_playwright_client.js"
+export WEB_GAME_ACTIONS="$CODEX_HOME/skills/develop-web-game/references/action_payloads.json"
+```
+
+User-scoped skills install under `$CODEX_HOME/skills` (default: `~/.codex/skills`).
+
+
+thinking
+**Planning filesystem inspection**
+codex
+I’ve loaded the skill instructions and next I’m mapping the current `src` architecture and checking `progress.md` so we can wire everything against the existing exports rather than inventing new plumbing.
+exec
+/bin/bash -lc 'pwd && ls -la' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg --files src' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "if [ -f progress.md ]; then echo 'HAS_PROGRESS'; sed -n '1,220p' progress.md; else echo 'NO_PROGRESS'; fi" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+total 3624
+drwxrwxr-x  7 geni geni    4096 Feb 23 19:13 .
+drwxrwxr-x  4 geni geni    4096 Feb 23 18:32 ..
+-rw-rw-r--  1 geni geni     632 Feb 23 19:13 MANIFEST.md
+drwxrwxr-x  3 geni geni    4096 Feb 23 19:12 dist
+drwxrwxr-x  3 geni geni    4096 Feb 23 18:32 docs
+-rw-rw-r--  1 geni geni    1077 Feb 23 19:01 gale-audio-obj.txt
+-rw-rw-r--  1 geni geni  173052 Feb 23 19:10 gale-audio.log
+-rw-rw-r--  1 geni geni     912 Feb 23 18:33 gale-beat-obj.txt
+-rw-rw-r--  1 geni geni  192913 Feb 23 18:45 gale-beat.log
+-rw-rw-r--  1 geni geni    1012 Feb 23 18:33 gale-combat-obj.txt
+-rw-rw-r--  1 geni geni   66317 Feb 23 18:47 gale-combat.log
+-rw-rw-r--  1 geni geni    1380 Feb 23 18:50 gale-enemies-obj.txt
+-rw-rw-r--  1 geni geni  223410 Feb 23 19:00 gale-enemies.log
+-rw-rw-r--  1 geni geni     981 Feb 23 18:33 gale-input-obj.txt
+-rw-rw-r--  1 geni geni  152754 Feb 23 18:50 gale-input.log
+-rw-rw-r--  1 geni geni     978 Feb 23 19:13 gale-integration-obj.txt
+-rw-rw-r--  1 geni geni    3415 Feb 23 19:13 gale-integration.log
+-rw-rw-r--  1 geni geni     969 Feb 23 18:50 gale-levels-obj.txt
+ succeeded in 50ms:
+src/input/index.ts
+src/input/stateMachine.ts
+src/input/combo.ts
+src/input/actions.ts
+src/input/buffer.ts
+src/scenes/MusicianScene.ts
+src/scenes/index.ts
+src/scenes/TitleScene.ts
+src/scenes/sceneMath.ts
+src/scenes/BossIntroScene.ts
+src/scenes/keys.ts
+src/scenes/GameScene.ts
+src/scenes/PauseScene.ts
+src/scenes/BootScene.ts
+src/render/generateTextures.ts
+src/render/index.ts
+src/render/roomRenderer.ts
+src/render/tileVisuals.ts
+src/render/particles.ts
+src/render/textureKeys.ts
+ succeeded in 50ms:
+HAS_PROGRESS
+Original prompt: Objective: Implement Enemies & Boss logic for "Gale of the Fifth Sun" in src/enemies with four enemy AIs, 3-phase Xochipilli boss AI, unparryable flag support, room spawn management, pure TypeScript (no Phaser), and at least 40 Vitest tests in tests/enemies/.
+
+- Initialized progress tracking.
+- Confirmed no existing src/enemies directory.
+- Read shared types/constants and existing module/test conventions.
+- Next: implement enemy state machines + boss logic API, then add exhaustive tests.
+
+- Implemented `src/enemies` module:
+  - `types.ts` for enemy/boss state contracts and tick/damage/spawn interfaces.
+  - `definitions.ts` for enemy stat blocks, attack templates, and Xochipilli phase patterns.
+  - `stateMachine.ts` for creation helpers, per-enemy AI reducers, boss phase/BPM logic, damage application, and unparryable helpers.
+  - `spawns.ts` for default room spawn table and `RoomSpawnManager` lifecycle tracking.
+  - `index.ts` export surface for enemies subsystem.
+- Added enemy tests:
+  - `tests/enemies/definitions.test.ts`
+  - `tests/enemies/state-machine.test.ts`
+  - `tests/enemies/spawns.test.ts`
+- Verification:
+  - `npm test -- tests/enemies` passed (85 tests).
+
+thinking
+**Planning comprehensive index inspection**
+codex
+I found prior phase work already in place, including a partial `GameScene`; now I’m reading every `src/*/index.ts` plus `main.ts`/`GameScene` to wire the final loop against the existing APIs exactly as requested.
+exec
+/bin/bash -lc "echo '===== src/main.ts ====='; sed -n '1,220p' src/main.ts; echo '===== src/scenes/GameScene.ts ====='; sed -n '1,320p' src/scenes/GameScene.ts; echo '===== src/scenes/index.ts ====='; sed -n '1,260p' src/scenes/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "for f in src/*/index.ts; do echo '===== '\""'$f"'"' ====='; sed -n '1,220p' \""'$f"; done' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+===== src/main.ts =====
+sed: can't read src/main.ts: No such file or directory
+===== src/scenes/GameScene.ts =====
+import Phaser from 'phaser';
+import { BeatManager } from '../beat';
+import { applyEnemyDamage, createEnemyState, RoomSpawnManager, tickEnemyAI, type EnemyState, type EnemySummonEvent } from '../enemies';
+import { attemptRoomTransition, createInitialProgress, getRoom } from '../levels';
+import {
+  createGameplayParticles,
+  destroyGameplayParticles,
+  emitDashParticles,
+  emitHitSparks,
+  emitWindSliceParticles,
+  ENEMY_TEXTURE_BY_ID,
+  renderRoomTiles,
+  TEXTURE_KEYS,
+  type GameplayParticles,
+} from '../render';
+import { TILE_SIZE } from '../shared/constants';
+import type { GameProgress, RoomDef, RoomId } from '../shared/types';
+ succeeded in 50ms:
+===== src/audio/index.ts =====
+export {
+  AudioManager,
+  AUDIO_SFX_IDS,
+  BOSS_PHASE_BPM,
+} from './AudioManager';
+
+export { default } from './AudioManager';
+
+export type {
+  AudioBufferLike,
+  AudioBufferSourceNodeLike,
+  AudioContextLike,
+  AudioLayer,
+  AudioManagerOptions,
+  AudioParamLike,
+  AudioSfxId,
+  BiquadFilterNodeLike,
+  BossMusicIntensity,
+  BossMusicPhase,
+
+thinking
+**Identifying main entry point**
+codex
+The current `GameScene` is still a simplified scaffold and I also noticed `src/main.ts` is currently missing, so I’m pulling the full scene file and entrypoint references next before patching.
+exec
+/bin/bash -lc "sed -n '1,260p' src/scenes/GameScene.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '261,520p' src/scenes/GameScene.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg --files | rg 'main\\.ts"'$|main'"\\.(js|tsx)"'$|vite'"\\.config|index\\.html|vitest'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+import Phaser from 'phaser';
+import { BeatManager } from '../beat';
+import { applyEnemyDamage, createEnemyState, RoomSpawnManager, tickEnemyAI, type EnemyState, type EnemySummonEvent } from '../enemies';
+import { attemptRoomTransition, createInitialProgress, getRoom } from '../levels';
+import {
+  createGameplayParticles,
+  destroyGameplayParticles,
+  emitDashParticles,
+  emitHitSparks,
+  emitWindSliceParticles,
+  ENEMY_TEXTURE_BY_ID,
+  renderRoomTiles,
+  TEXTURE_KEYS,
+  type GameplayParticles,
+} from '../render';
+import { TILE_SIZE } from '../shared/constants';
+import type { GameProgress, RoomDef, RoomId } from '../shared/types';
+import { HudOverlay } from '../ui';
+import { SCENE_KEYS } from './keys';
+import { clampWorldPositionToRoom, defaultGaleSpawnTile, getRoomWorldSize, tileToWorldCenter, worldToTile, type TilePoint } from './sceneMath';
+ succeeded in 51ms:
+    const activeEnemies: EnemyBinding[] = [];
+    for (const enemy of this.enemies) {
+      if (!enemy.sprite.active || !enemy.state.alive) {
+        continue;
+      }
+
+      const distance = Phaser.Math.Distance.Between(this.gale.x, this.gale.y, enemy.sprite.x, enemy.sprite.y);
+      if (distance > reach) {
+        activeEnemies.push(enemy);
+        continue;
+      }
+
+      const result = applyEnemyDamage(enemy.state, 12);
+      enemy.state = result.state;
+      emitHitSparks(this.particles, enemy.sprite.x, enemy.sprite.y);
+
+      if (result.defeated) {
+        this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+        this.tweens.add({
+          targets: enemy.sprite,
+ succeeded in 50ms:
+index.html
+dist/index.html
+node_modules/vitest/snapshot.d.ts
+node_modules/vitest/README.md
+node_modules/vitest/coverage.d.ts
+node_modules/vitest/jsdom.d.ts
+node_modules/vitest/importMeta.d.ts
+node_modules/vitest/reporters.d.ts
+node_modules/vitest/config.d.ts
+node_modules/vitest/dist/snapshot.d.ts
+node_modules/vitest/dist/module-evaluator.d.ts
+node_modules/vitest/dist/mocker.js
+node_modules/vitest/dist/index.d.ts
+node_modules/vitest/dist/coverage.d.ts
+node_modules/vitest/dist/chunks/globals.DOayXfHP.js
+node_modules/vitest/dist/chunks/_commonjsHelpers.D26ty3Ew.js
+node_modules/vitest/dist/chunks/suite.d.BJWk38HB.d.ts
+node_modules/vitest/dist/chunks/coverage.d.BZtK59WP.d.ts
+node_modules/vitest/dist/chunks/index.6Qv1eEA6.js
+node_modules/vitest/dist/chunks/base.CJ0Y4ePK.js
+
+thinking
+**Planning core system inspection**
+codex
+I confirmed `GameScene` currently bypasses the core input/physics/combat systems and drives movement/combat manually. I’m now loading the engine modules (`audio/beat/input/combat/physics/ui`) and entry HTML/scripts so we can wire `update()` around those APIs directly.
+exec
+/bin/bash -lc "cat package.json && echo '---' && sed -n '1,220p' index.html" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,360p' src/physics/engine.ts && sed -n '361,760p' src/physics/engine.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,320p' src/beat/BeatManager.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,320p' src/audio/AudioManager.ts && sed -n '321,640p' src/audio/AudioManager.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,320p' src/audio/types.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+{"name":"gale-fifth-sun","private":true,"version":"0.0.0","type":"module","scripts":{"dev":"vite","build":"tsc && vite build","preview":"vite preview","test":"vitest run"},"dependencies":{"phaser":"^3.90.0"},"devDependencies":{"@types/node":"^25.3.0","typescript":"^5.9.3","vite":"^7.3.1","vitest":"^4.0.18"}}---
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gale of the Fifth Sun</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+exec
+/bin/bash -lc "sed -n '1,340p' src/shared/types.ts && sed -n '341,740p' src/shared/types.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,320p' src/shared/constants.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+import { GRAVITY, TILE_SIZE } from '../shared/constants';
+import type { AABB, TileType, Vector2 } from '../shared/types';
+
+export type CollisionSide = 'left' | 'right' | 'top' | 'bottom';
+export type CollisionAxis = 'x' | 'y';
+
+type CollidableTileType = Extract<TileType, 'solid' | 'oneWay'>;
+
+const DEFAULT_EPSILON = 0.001;
+const PROBE_DEPTH = 1;
+const SOLID_TILE_TYPES: readonly CollidableTileType[] = ['solid'];
+const PLAYER_TILE_TYPES: readonly CollidableTileType[] = ['solid', 'oneWay'];
+
+export interface PhysicsConfig {
+  gravity: number;
+  tileSize: number;
+  epsilon: number;
+}
+
+export interface PhysicsBody {
+ succeeded in 51ms:
+import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
+import type { BeatEvent, TimingResult } from '../shared/types';
+
+export interface BeatManagerOptions {
+  bpm?: number;
+  startTime?: number;
+  latencyOffsetMs?: number;
+  getCurrentTime?: () => number;
+}
+
+export interface VisualTimingExport {
+  msToNextBeat: number;
+  beatProgress: number;
+  currentBeatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+}
+
+export type BeatListener = (event: BeatEvent) => void;
+
+interface TempoSegment {
+ succeeded in 51ms:
+import type { BeatEvent } from '../shared/types';
+import { BEAT_BPM_DEFAULT } from '../shared/constants';
+import { createLoopingNoise, playNoiseBurst, playToneBurst, type LoopingNoiseHandle } from './synth';
+import type {
+  AudioContextLike,
+  AudioLayer,
+  AudioManagerOptions,
+  AudioSfxId,
+  BossMusicIntensity,
+  BossMusicPhase,
+  GainNodeLike,
+  MusicMode,
+  MusicStateSnapshot,
+  PlaySfxOptions,
+  WindSliceVariation,
+} from './types';
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+const EXPLORATION_BPM = BEAT_BPM_DEFAULT;
+ succeeded in 51ms:
+export type BossMusicPhase = 1 | 2 | 3;
+
+export type MusicMode = 'exploration' | 'boss';
+
+export type BossMusicIntensity = 'percussion' | 'bass' | 'full';
+
+export type AudioLayer =
+  | 'percussion'
+  | 'bass'
+  | 'full'
+  | 'ambientWind'
+  | 'ambientBirds'
+  | 'ambientWaterfall'
+  | 'flute';
+
+export type WindSliceVariation = 1 | 2 | 3 | 4;
+
+export type AudioSfxId =
+  | 'windSlice1'
+  | 'windSlice2'
+ succeeded in 51ms:
+export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+
+export type TimingRating = 'perfect' | 'close' | 'miss';
+
+export interface BeatEvent {
+  beatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+  timestamp: number;
+}
+
+export interface TimingResult {
+  rating: TimingRating;
+  offsetMs: number;
+}
+
+export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+
+export interface DamageEvent {
+  source: string;
+  target: string;
+ succeeded in 51ms:
+// Physics
+export const GRAVITY = 980;
+export const PLAYER_SPEED = 300;
+export const JUMP_VELOCITY = -520;
+export const WALL_SLIDE_SPEED = 60;
+export const WALL_JUMP_X = 350;
+export const WALL_JUMP_Y = -480;
+export const DASH_SPEED = 600;
+export const DASH_DURATION = 150; // ms
+
+// Timing
+export const BEAT_BPM_DEFAULT = 120;
+export const PERFECT_WINDOW = 50;   // ms
+export const CLOSE_WINDOW = 150;    // ms
+export const HIT_MERCY_IFRAME = 200; // ms
+
+// Dash iframes by timing
+export const DASH_IFRAME_MISS = 0;
+export const DASH_IFRAME_CLOSE = 100;
+export const DASH_IFRAME_PERFECT = 250;
+
+thinking
+**Planning comprehensive combat integration**
+codex
+I have the core module APIs now; next I’m reading `combat`, `input`, UI components, and scene flow (`Boot/Title`) so I can safely replace `GameScene.update()` with a real integrated loop instead of partial/manual behavior.
+exec
+/bin/bash -lc "sed -n '1,360p' src/combat/index.ts && sed -n '361,760p' src/combat/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,320p' src/input/actions.ts && sed -n '1,320p' src/input/stateMachine.ts && sed -n '1,300p' src/input/buffer.ts && sed -n '1,260p' src/input/combo.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/ui/HudOverlay.ts && sed -n '1,240p' src/ui/BeatIndicator.ts && sed -n '1,220p' src/ui/HealthBar.ts && sed -n '1,220p' src/ui/math.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/scenes/BootScene.ts && sed -n '1,260p' src/scenes/TitleScene.ts && sed -n '1,260p' src/scenes/PauseScene.ts && sed -n '1,260p' src/scenes/BossIntroScene.ts && sed -n '1,260p' src/scenes/MusicianScene.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,340p' src/enemies/stateMachine.ts && sed -n '341,760p' src/enemies/stateMachine.ts && sed -n '1,320p' src/enemies/types.ts && sed -n '1,280p' src/enemies/spawns.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_BONUS_COUNT,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_MISS,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+} from '../shared/constants';
+import type {
+  ComboState,
+ succeeded in 50ms:
+export type InputAction =
+  | 'moveLeft'
+  | 'moveRight'
+  | 'moveUp'
+  | 'moveDown'
+  | 'jump'
+  | 'attack'
+  | 'parry'
+  | 'dash'
+  | 'heavyAttack';
+
+export interface ActionState {
+  moveLeft: boolean;
+  moveRight: boolean;
+  moveUp: boolean;
+  moveDown: boolean;
+  jump: boolean;
+  attack: boolean;
+  parry: boolean;
+  dash: boolean;
+ succeeded in 51ms:
+import Phaser from 'phaser';
+import type { VisualTimingExport } from '../beat';
+import type { RoomId } from '../shared/types';
+import { BeatIndicator } from './BeatIndicator';
+import { HealthBar } from './HealthBar';
+
+const ROOM_LABELS: Record<RoomId, string> = {
+  awakening: 'Awakening Terrace',
+  flowerBridge: 'Flower Bridge',
+  waterfallClimb: 'Waterfall Climb',
+  shrine: 'Echoing Shrine',
+  canopyCrossing: 'Canopy Crossing',
+  templeApproach: 'Temple Approach',
+  bossArena: 'Arena of Xochipilli',
+};
+
+export class HudOverlay {
+  readonly healthBar: HealthBar;
+
+  readonly beatIndicator: BeatIndicator;
+ succeeded in 50ms:
+import Phaser from 'phaser';
+import { generateGameTextures } from '../render';
+import { SCENE_KEYS } from './keys';
+
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super(SCENE_KEYS.boot);
+  }
+
+  create(): void {
+    this.cameras.main.setBackgroundColor(0x03131d);
+    generateGameTextures(this);
+    this.scene.start(SCENE_KEYS.title);
+  }
+}
+
+export default BootScene;
+import Phaser from 'phaser';
+import { SCENE_KEYS } from './keys';
+
+ succeeded in 51ms:
+import {
+  ENEMY_DEFINITIONS,
+  HUMMINGBIRD_DIVE_ATTACK,
+  PETAL_CONTACT_ATTACK,
+  STONE_SENTINEL_SLAM_ATTACK,
+  VINE_LASH_ATTACK,
+  XOCHIPILLI_PHASE_BPM,
+  XOCHIPILLI_PHASE_PATTERNS,
+} from './definitions';
+import { HUMMINGBIRD_HP, PETAL_SPRITE_HP, STONE_SENTINEL_HP, VINE_LASHER_HP, XOCHIPILLI_HP } from '../shared/constants';
+import type {
+  BossPhase,
+  EnemyAttack,
+  EnemyId,
+  Vector2,
+} from '../shared/types';
+import type {
+  EnemyAttackEvent,
+  EnemyDamageResult,
+  EnemyState,
+
+thinking
+**Inspecting audio mapping range**
+codex
+I’m pulling the remainder of `AudioManager` now to map exact combat/enemy events to the right SFX IDs instead of guessing names.
+exec
+/bin/bash -lc "sed -n '320,780p' src/audio/AudioManager.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+    if (this.ambientLoops.wind === undefined) {
+      this.ambientLoops.wind = createLoopingNoise(this.context, this.ambientBus, this.random, {
+        gain: 0.08,
+        playbackRate: 0.55,
+        filterType: 'bandpass',
+        filterFrequency: 500,
+        filterQ: 0.5,
+      });
+    }
+
+    if (this.ambientLoops.waterfall === undefined) {
+      this.ambientLoops.waterfall = createLoopingNoise(this.context, this.ambientBus, this.random, {
+        gain: 0.06,
+        playbackRate: 0.95,
+        filterType: 'highpass',
+        filterFrequency: 1100,
+        filterQ: 0.8,
+      });
+    }
+
+
+thinking
+**Extending code reading around 780**
+exec
+/bin/bash -lc "sed -n '780,1160p' src/audio/AudioManager.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+          playbackRate: 0.95,
+          pan: options.pan,
+        });
+        this.playSfxTone(time + 0.01, {
+          frequency: 240,
+          endFrequency: 110,
+          gain: 0.1 * velocity,
+          duration: 0.12,
+          release: 0.09,
+          oscillatorType: 'square',
+          pan: options.pan,
+        });
+      },
+      petalSpriteHit: (time, options) => {
+        const velocity = this.velocityFrom(options);
+        this.playSfxTone(time, {
+          frequency: 780,
+          endFrequency: 620,
+          gain: 0.08 * velocity,
+          duration: 0.07,
+
+thinking
+**Inspecting level exports**
+exec
+/bin/bash -lc 'rg -n "export (function|const|class|type|interface)" src/levels/index.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+19:export type RoomTransition = RoomDef['transitions'][number];
+21:export interface ArtifactPlacement {
+28:export interface TransitionGate {
+34:export interface DialogueTrigger {
+41:export interface LevelDefinition {
+50:export interface TransitionCheckResult {
+56:export interface TransitionAttemptResult {
+76:export const ROOM_IDS = [
+366:export const LEVEL_ROOMS: Record<RoomId, RoomDef> = {
+429:export const TRANSITION_GATES: readonly TransitionGate[] = [
+441:export const ARTIFACT_PLACEMENTS: Record<Artifact, ArtifactPlacement> = {
+450:export const DIALOGUE_TRIGGERS: readonly DialogueTrigger[] = [
+527:export const MAIN_LEVEL_DEFINITION: LevelDefinition = {
+600:export function isRoomId(value: unknown): value is RoomId {
+604:export function isAbilityId(value: unknown): value is AbilityId {
+608:export function getRoom(roomId: RoomId): RoomDef {
+612:export function getRooms(): RoomDef[] {
+616:export function getRequiredAbilityForTransition(fromRoom: RoomId, toRoom: RoomId): AbilityId | null {
+620:export function getTransitionAt(roomId: RoomId, tileX: number, tileY: number): RoomTransition | null {
+631:export function canUseTransition(
+
+thinking
+**Inspecting code section from 600**
+codex
+I’m now checking the level helper exports (progress/transition APIs) and test harness setup so the new loop stays compatible with existing game flow and Vitest config.
+exec
+/bin/bash -lc "sed -n '600,920p' src/levels/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg --files tests && echo '---' && cat tsconfig.json && echo '---' && cat tsconfig.node.json" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "for f in tests/**/*.test.ts; do echo '===== '\""'$f"'"' ====='; sed -n '1,220p' \""'$f"; done' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+export function isRoomId(value: unknown): value is RoomId {
+  return typeof value === 'string' && ROOM_ID_SET.has(value as RoomId);
+}
+
+export function isAbilityId(value: unknown): value is AbilityId {
+  return typeof value === 'string' && ABILITY_ID_SET.has(value as AbilityId);
+}
+
+export function getRoom(roomId: RoomId): RoomDef {
+  return cloneRoomDef(LEVEL_ROOMS[roomId]);
+}
+
+export function getRooms(): RoomDef[] {
+  return ROOM_IDS.map((roomId) => getRoom(roomId));
+}
+
+export function getRequiredAbilityForTransition(fromRoom: RoomId, toRoom: RoomId): AbilityId | null {
+  return TRANSITION_GATE_MAP.get(transitionKey(fromRoom, toRoom)) ?? null;
+}
+
+ succeeded in 50ms:
+tests/input/stateMachine.test.ts
+tests/input/buffer.test.ts
+tests/input/combo.test.ts
+tests/input/actions.test.ts
+tests/scenes/tile-visuals.test.ts
+tests/scenes/ui-math.test.ts
+tests/scenes/scene-math.test.ts
+tests/levels/levels.test.ts
+tests/beat/BeatManager.test.ts
+tests/physics/physics-engine.test.ts
+tests/enemies/spawns.test.ts
+tests/enemies/definitions.test.ts
+tests/enemies/state-machine.test.ts
+tests/audio/AudioManager.test.ts
+tests/combat/combat-engine.test.ts
+---
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+ succeeded in 51ms:
+Total output lines: 2284
+
+===== tests/audio/AudioManager.test.ts =====
+import { describe, expect, it } from 'vitest';
+import { AUDIO_SFX_IDS, AudioManager } from '../../src/audio';
+import type {
+  AudioBufferLike,
+  AudioBufferSourceNodeLike,
+  AudioContextLike,
+  AudioParamLike,
+  BiquadFilterNodeLike,
+  ConnectableNodeLike,
+  GainNodeLike,
+  OscillatorNodeLike,
+  StereoPannerNodeLike,
+} from '../../src/audio';
+import type { BeatEvent } from '../../src/shared/types';
+
+interface ParamEvent {
+  type: 'set' | 'linear' | 'expo' | 'cancel';
+
+thinking
+**Identifying integration test gap**
+exec
+/bin/bash -lc "sed -n '1,260p' src/render/textureKeys.ts && sed -n '1,320p' src/render/generateTextures.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/scenes/sceneMath.ts && sed -n '1,260p' src/scenes/keys.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "ls -la src && find src -maxdepth 2 -type f -name '*.ts' | sed 's#"'^#- #'"'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/render/particles.ts && sed -n '1,260p' src/render/roomRenderer.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+import type { EnemyId } from '../shared/types';
+
+export const TEXTURE_KEYS = {
+  gale: 'gale-player',
+  enemyPetalSprite: 'enemy-petal-sprite',
+  enemyVineLasher: 'enemy-vine-lasher',
+  enemyStoneSentinel: 'enemy-stone-sentinel',
+  enemyHummingbird: 'enemy-hummingbird',
+  enemyXochipilli: 'enemy-xochipilli',
+  tileStone: 'tile-stone',
+  tileGrass: 'tile-grass',
+  tileFlower: 'tile-flower',
+  tileWater: 'tile-water',
+  tileWaterfall: 'tile-waterfall',
+  uiHealthFrame: 'ui-health-frame',
+  uiHealthFill: 'ui-health-fill',
+  uiBeatRing: 'ui-beat-ring',
+  particleWind: 'particle-wind',
+  particleDash: 'particle-dash',
+  particlePetal: 'particle-petal',
+ succeeded in 50ms:
+import { TILE_SIZE } from '../shared/constants';
+import type { RoomDef, RoomId } from '../shared/types';
+
+export interface TilePoint {
+  x: number;
+  y: number;
+}
+
+export interface WorldPoint {
+  x: number;
+  y: number;
+}
+
+export interface WorldSize {
+  width: number;
+  height: number;
+}
+
+const ROOM_LABELS: Record<RoomId, string> = {
+  awakening: 'Awakening',
+ succeeded in 51ms:
+import Phaser from 'phaser';
+import { TEXTURE_KEYS } from './textureKeys';
+import type { RoomPixelSize } from './roomRenderer';
+
+export interface GameplayParticles {
+  windSlice: Phaser.GameObjects.Particles.ParticleEmitter;
+  dash: Phaser.GameObjects.Particles.ParticleEmitter;
+  petals: Phaser.GameObjects.Particles.ParticleEmitter;
+  waterfall: Phaser.GameObjects.Particles.ParticleEmitter;
+  hitSparks: Phaser.GameObjects.Particles.ParticleEmitter;
+}
+
+const withDepth = (
+  emitter: Phaser.GameObjects.Particles.ParticleEmitter,
+  depth: number,
+): Phaser.GameObjects.Particles.ParticleEmitter => {
+  emitter.setDepth(depth);
+  return emitter;
+};
+
+ succeeded in 51ms:
+total 52
+drwxrwxr-x 13 geni geni 4096 Feb 23 19:13 .
+drwxrwxr-x  7 geni geni 4096 Feb 23 19:13 ..
+drwxrwxr-x  2 geni geni 4096 Feb 23 19:07 audio
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:44 beat
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:45 combat
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:56 enemies
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:47 input
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:55 levels
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:46 physics
+drwxrwxr-x  2 geni geni 4096 Feb 23 19:06 render
+drwxrwxr-x  2 geni geni 4096 Feb 23 19:09 scenes
+drwxrwxr-x  2 geni geni 4096 Feb 23 18:33 shared
+drwxrwxr-x  2 geni geni 4096 Feb 23 19:07 ui
+- src/audio/AudioManager.ts
+- src/audio/synth.ts
+- src/audio/index.ts
+- src/audio/types.ts
+- src/enemies/definitions.ts
+- src/enemies/stateMachine.ts
+
+thinking
+**Planning detailed code inspection**
+exec
+/bin/bash -lc "sed -n '1,320p' src/enemies/definitions.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+import {
+  HUMMINGBIRD_HP,
+  PETAL_SPRITE_HP,
+  STONE_SENTINEL_HP,
+  VINE_LASHER_HP,
+  XOCHIPILLI_HP,
+} from '../shared/constants';
+import type { EnemyAttack, EnemyId } from '../shared/types';
+import type { EnemyDefinition, MeasureBeat } from './types';
+
+export const PETAL_SPRITE_CONTACT_DAMAGE = 8;
+export const VINE_LASHER_WHIP_DAMAGE = 14;
+export const STONE_SENTINEL_SLAM_DAMAGE = 18;
+export const HUMMINGBIRD_DIVE_DAMAGE = 16;
+
+export const XOCHIPILLI_SPIN_DAMAGE = 20;
+export const XOCHIPILLI_STRIKE_DAMAGE = 16;
+export const XOCHIPILLI_FLOWER_DAMAGE = 14;
+export const XOCHIPILLI_PETAL_STORM_DAMAGE = 12;
+export const XOCHIPILLI_GROUND_SLAM_DAMAGE = 22;
+
+thinking
+**Planning core integration test**
+codex
+I’ve confirmed the architecture and I’m about to refactor `GameScene` into a true systems-driven loop (input → physics → combat/enemies → audio/HUD). Before editing, I’ll run a quick build once to capture the current baseline errors.
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 3.88s:
+
+> gale-fifth-sun@0.0.0 build
+> tsc && vite build
+
+vite v7.3.1 building client environment for production...
+✓ 0 modules transformed.
+✗ Build failed in 36ms
+error during build:
+[vite:build-html] Failed to resolve /src/main.ts from /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/index.html
+file: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/index.html
+    at file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/node_modules/vite/dist/node/chunks/config.js:23919:64
+    at async Promise.all (index 0)
+    at async Object.handler (file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/node_modules/vite/dist/node/chunks/config.js:24016:5)
+    at async transform (file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/node_modules/rollup/dist/es/shared/node-entry.js:21269:16)
+    at async ModuleLoader.addModuleSource (file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/node_modules/rollup/dist/es/shared/node-entry.js:21497:36)
+
+thinking
+**Planning refactor for integration**
+exec
+/bin/bash -lc "sed -n '1,260p' gale-integration.log && echo '---' && sed -n '1,220p' gale-integration-obj.txt" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8cfe-1550-7191-b249-99a192816b62
+--------
+user
+Objective: Integrate all systems and write the final game loop for "Gale of the Fifth Sun".
+
+You own the `src/` directory root. Your job is to wire all 3 phases together.
+
+Core requirements:
+1. Update `src/main.ts` to instantiate the Phaser Game instance using the configuration exported from `src/scenes/index.ts`.
+2. Ensure the Main loop ties together the Beat Manager (synced to audio), Physics Engine, Input, Combat, and Enemy logic inside `GameScene`'s `update()` method.
+3. Hook up the audio manager to trigger correct SFX on combat events.
+codex
+Plan for the integration pass:
+
+1. Refactor `GameScene` to use subsystem instances:
+- Add `InputStateManager`, `PhysicsEngine`, `CombatEngine`, `AudioManager`, and `BeatManager` fields.
+- Maintain a player physics body and feed keyboard state into `InputStateManager`.
+- Run an ordered update pipeline each frame: beat/audio tick → input snapshot → physics step → enemy AI tick → combat resolution → HUD update → room transition.
+
+2. Wire audio + combat events:
+- Beat events call `audioManager.handleBeat(...)`.
+- Combat actions play mapped SFX (`windSlice`, `dash`, `parrySuccess/parryFail`, `playerHit`, enemy hit/death sounds, boss phase change, perfect beat chime).
+
+3. Keep gameplay playable:
+- Preserve existing room rendering/camera/particles flow.
+- Keep controls simple and responsive (`arrows/WASD`, `Z/J` attack, `X/K` parry, `C/L/Shift` dash, `ESC` pause).
+- Ensure boss phase BPM changes propagate back to `BeatManager`.
+
+4. Recreate `src/main.ts`:
+- Instantiate Phaser with `gameConfig` from `src/scenes/index.ts`.
+- Expose a minimal global game handle (optional but useful for debugging).
+
+5. Add integration test:
+- Create `tests/integration/systems-integration.test.ts` that instantiates all core systems and scene constructors/config without throwing.
+
+6. Validate:
+- Run `npm test` and `npm run build`.
+- Run the web-game skill verification loop once (Playwright client) if available; if it’s unavailable in this environment, I’ll report exactly what blocked it.
+
+thinking
+**Designing integrated input and combat flow**
+exec
+/bin/bash -lc "node -e \"import('phaser').then(()=>console.log('PHASER_OK')).catch((e)=>{console.error('PHASER_ERR'); console.error(e && e.message ? e.message : e); process.exit(1);})\"" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 51ms:
+PHASER_ERR
+navigator is not defined
+
+
+thinking
+**Designing comprehensive game scene rewrite**
+thinking
+**Defining detailed update and input handling flow**
+codex
+I’m starting the main refactor now: replacing `GameScene` with a systems-driven update pipeline (input, physics, enemy tick, combat, audio events, HUD sync) while preserving the existing room/particle/camera flow so the game stays playable.
+exec
+/bin/bash -lc "cat > src/scenes/GameScene.ts <<'EOF'
+import Phaser from 'phaser';
+import { AudioManager, type AudioSfxId } from '../audio';
+import { BeatManager } from '../beat';
+import CombatEngine, { type DirectionalInput } from '../combat';
+import {
+  applyEnemyDamage,
+  createEnemyState,
+  RoomSpawnManager,
+  tickEnemyAI,
+  type EnemyAttackEvent,
+  type EnemyState,
+  type EnemySummonEvent,
+} from '../enemies';
+import InputStateManager, { type InputStateSnapshot } from '../input';
+import { attemptRoomTransition, createInitialProgress, getRoom } from '../levels';
+import { PhysicsEngine, type PairCollision, type PhysicsBody } from '../physics';
+import {
+  createGameplayParticles,
+  destroyGameplayParticles,
+  emitDashParticles,
+  emitHitSparks,
+  emitWindSliceParticles,
+  ENEMY_TEXTURE_BY_ID,
+  renderRoomTiles,
+  TEXTURE_KEYS,
+  type GameplayParticles,
+} from '../render';
+import { DASH_SPEED, JUMP_VELOCITY, PLAYER_SPEED, TILE_SIZE } from '../shared/constants';
+import type { AABB, EnemyId, GameProgress, RoomDef, RoomId, TimingResult, Vector2 } from '../shared/types';
+import { HudOverlay } from '../ui';
+import { SCENE_KEYS } from './keys';
+import {
+  clampWorldPositionToRoom,
+  defaultGaleSpawnTile,
+  getRoomWorldSize,
+  tileToWorldCenter,
+  worldToTile,
+  type TilePoint,
+} from './sceneMath';
+
+interface ActionKeys {
+  pause: Phaser.Input.Keyboard.Key;
+  bossIntro: Phaser.Input.Keyboard.Key;
+  musician: Phaser.Input.Keyboard.Key;
+}
+
+interface EnemyBinding {
+  state: EnemyState;
+  sprite: Phaser.GameObjects.Sprite;
+}
+
+interface EnemyAttackEnvelope {
+  binding: EnemyBinding;
+  event: EnemyAttackEvent;
+}
+
+interface EnemyFrameStep {
+  enemyBounds: AABB[];
+  enemyBindingsByIndex: EnemyBinding[];
+  enemyAttackBounds: AABB[];
+  enemyAttackEnvelopes: EnemyAttackEnvelope[];
+}
+
+interface PendingPlayerAttack {
+  timing: TimingResult;
+  directionInput: DirectionalInput;
+  fallbackDirection: 'left' | 'right';
+  attackBounds: AABB;
+}
+
+const PLAYER_HITBOX_WIDTH = 20;
+const PLAYER_HITBOX_HEIGHT = 28;
+const ATTACK_BOX_WIDTH = TILE_SIZE * 1.3;
+const ATTACK_BOX_HEIGHT = TILE_SIZE * 0.9;
+const ATTACK_REACH = TILE_SIZE * 1.2;
+const CONTACT_DAMAGE = 6;
+
+const ENEMY_HIT_SFX: Record<EnemyId, AudioSfxId> = {
+  petalSprite: 'petalSpriteHit',
+  vineLasher: 'vineLasherHit',
+  stoneSentinel: 'stoneSentinelHit',
+  hummingbird: 'hummingbirdHit',
+  xochipilli: 'stoneSentinelHit',
+};
+
+const ENEMY_DEATH_SFX: Record<EnemyId, AudioSfxId> = {
+  petalSprite: 'petalSpriteDeath',
+  vineLasher: 'vineLasherDeath',
+  stoneSentinel: 'stoneSentinelDeath',
+  hummingbird: 'hummingbirdDeath',
+  xochipilli: 'bossPhaseChange',
+};
+
+export class GameScene extends Phaser.Scene {
+  private progress: GameProgress = createInitialProgress({
+    unlockedAbilities: ['windSlice', 'dash'],
+  });
+
+  private currentRoom: RoomDef = getRoom(this.progress.currentRoom);
+
+  private gale"'!: Phaser.GameObjects.Sprite;
+
+  private hud!: HudOverlay;
+
+  private beatManager!: BeatManager;
+
+  private audioManager!: AudioManager;
+
+  private readonly physicsEngine = new PhysicsEngine({ tileSize: TILE_SIZE });
+
+  private readonly inputStateManager = new InputStateManager();
+
+  private combatEngine = new CombatEngine({
+    health: this.progress.health,
+    maxHealth: this.progress.maxHealth,
+  });
+
+  private readonly spawnManager = new RoomSpawnManager();
+
+  private roomTiles: Phaser.GameObjects.Image[] = [];
+
+  private enemies: EnemyBinding[] = [];
+
+  private particles: GameplayParticles | null = null;
+
+  private actionKeys: ActionKeys | null = null;
+
+  private roomWorldSize = getRoomWorldSize(this.currentRoom);
+
+  private playerBody: PhysicsBody = {
+    bounds: {
+      x: 0,
+      y: 0,
+      width: PLAYER_HITBOX_WIDTH,
+      height: PLAYER_HITBOX_HEIGHT,
+    },
+    velocity: { x: 0, y: 0 },
+    acceleration: { x: 0, y: 0 },
+  };
+
+  private galeFacing: -1 | 1 = 1;
+
+  private playerGrounded = false;
+
+  private playerTouchingWall = false;
+
+  private wasGrounded = false;
+
+  private currentBeatNumber = 0;
+
+  private readonly processedEnemyAttackKeys = new Set<string>();
+
+  private readonly processedSummonKeys = new Set<string>();
+
+  private offBeatListener: (() => void) | null = null;
+
+  private readonly onKeyboardDown = (event: KeyboardEvent): void => {
+    this.inputStateManager.applyKeyboardEvent({
+      type: '"'keydown',
+      key: event.key,
+      code: event.code,
+    });
+  };
+
+  private readonly onKeyboardUp = (event: KeyboardEvent): void => {
+    this.inputStateManager.applyKeyboardEvent({
+      type: 'keyup',
+      key: event.key,
+      code: event.code,
+    });
+  };
+
+  constructor() {
+    super(SCENE_KEYS.game);
+  }
+
+  create(): void {
+    this.cameras.main.setBackgroundColor(0x071c27);
+
+    this.gale = this.add.sprite(0, 0, TEXTURE_KEYS.gale).setDepth(25);
+    this.gale.setScale(1.05);
+
+    this.hud = new HudOverlay(this);
+
+    this.beatManager = new BeatManager({
+      startTime: this.time.now / 1000,
+      getCurrentTime: () => this.time.now / 1000,
+    });
+
+    this.audioManager = new AudioManager({
+      onBpmChange: (bpm) => this.beatManager.setBpm(bpm, this.time.now / 1000),
+    });
+    this.offBeatListener = this.beatManager.onBeat((event) => this.audioManager.handleBeat(event));
+
+    this.syncHealthFromCombat();
+    this.setRoom(this.progress.currentRoom, defaultGaleSpawnTile(this.currentRoom));
+    this.configureInput();
+    this.exposeDebugHooks();
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
+    this.events.once(Phaser.Scenes.Events.DESTROY, () => this.cleanup());
+  }
+
+  update(time: number, delta: number): void {
+    const nowSeconds = time / 1000;
+
+    this.beatManager.update(nowSeconds);
+    this.audioManager.update();
+
+    const beatNumber = this.beatManager.getCurrentBeat(nowSeconds);
+    if (beatNumber "'!== this.currentBeatNumber) {
+      this.currentBeatNumber = beatNumber;
+      this.processedEnemyAttackKeys.clear();
+      this.processedSummonKeys.clear();
+    }
+
+    this.hud.setBeat(this.beatManager.getVisualTiming(nowSeconds), this.beatManager.getBpm(nowSeconds));
+
+    if (this.handleSceneShortcuts()) {
+      return;
+    }
+
+    const inputSnapshot = this.inputStateManager.update({
+      now: time,
+      grounded: this.playerGrounded,
+      touchingWall: this.playerTouchingWall,
+      verticalVelocity: this.playerBody.velocity.y,
+      abilities: this.progress.unlockedAbilities,
+    });
+
+    const pendingAttack = this.applyPlayerIntent(inputSnapshot, time, nowSeconds);
+    const enemyFrame = this.stepEnemies(delta, time);
+
+    const physicsStep = this.physicsEngine.stepPlayer({
+      body: this.playerBody,
+      tiles: this.currentRoom.tiles,
+      deltaSeconds: Math.max(0, Math.min(0.05, delta / 1000)),
+      enemies: enemyFrame.enemyBounds,
+      playerAttacks: pendingAttack ? [pendingAttack.attackBounds] : [],
+      enemyAttacks: enemyFrame.enemyAttackBounds,
+    });
+
+    this.playerBody = physicsStep.body;
+    this.clampPlayerToRoom();
+
+    this.playerGrounded = physicsStep.tile.grounded;
+    this.playerTouchingWall = physicsStep.tile.wallContact.left || physicsStep.tile.wallContact.right;
+
+    if (physicsStep.tile.landed && !this.wasGrounded) {
+      this.audioManager.playSfx('"'land', { velocity: 0.65 });
+    }
+    this.wasGrounded = this.playerGrounded;
+
+    this.resolvePlayerAttackHits(
+      physicsStep.attackEnemyCollisions,
+      enemyFrame.enemyBindingsByIndex,
+      pendingAttack,
+      time,
+    );
+
+    this.resolveEnemyAttackHits(
+      physicsStep.enemyAttackCollisions,
+      enemyFrame.enemyAttackEnvelopes,
+      inputSnapshot.justPressed.parry,
+      time,
+    );
+
+    this.resolveContactDamage(physicsStep.playerEnemyCollisions, enemyFrame.enemyBindingsByIndex, time);
+
+    this.syncPlayerSpriteToBody();
+    this.tryRoomTransition();
+  }
+
+  private configureInput(): void {
+    const keyboard = this.input.keyboard;
+    if ("'!keyboard) {
+      return;
+    }
+
+    this.actionKeys = {
+      pause: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC),
+      bossIntro: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.B),
+      musician: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M),
+    };
+
+    keyboard.on('"'keydown', this.onKeyboardDown);
+    keyboard.on('keyup', this.onKeyboardUp);
+
+    const resumeAudio = (): void => {
+      void this.audioManager.resume();
+    };
+
+    this.input.once('pointerdown', resumeAudio);
+    keyboard.once('keydown', resumeAudio);
+  }
+
+  private handleSceneShortcuts(): boolean {
+    if ("'!this.actionKeys) {
+      return false;
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.actionKeys.pause)) {
+      this.scene.launch(SCENE_KEYS.pause);
+      this.scene.pause();
+      return true;
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.actionKeys.bossIntro)) {
+      this.scene.launch(SCENE_KEYS.bossIntro, { resumeScene: SCENE_KEYS.game });
+      this.scene.pause();
+      return true;
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.actionKeys.musician)) {
+      this.scene.launch(SCENE_KEYS.musician, { resumeScene: SCENE_KEYS.game });
+      this.scene.pause();
+      return true;
+    }
+
+    return false;
+  }
+
+  private applyPlayerIntent(snapshot: InputStateSnapshot, nowMs: number, nowSeconds: number): PendingPlayerAttack | null {
+    const axisX = Number(snapshot.actions.moveRight) - Number(snapshot.actions.moveLeft);
+    this.playerBody.velocity.x = axisX * PLAYER_SPEED;
+
+    if (axisX !== 0) {
+      this.galeFacing = axisX > 0 ? 1 : -1;
+    }
+
+    if (snapshot.justPressed.jump && this.playerGrounded) {
+      this.playerBody.velocity.y = JUMP_VELOCITY;
+      this.audioManager.playSfx('"'jump');
+    }
+
+    if (snapshot.justPressed.dash && this.progress.unlockedAbilities.includes('dash')) {
+      const timing = this.beatManager.getTimingAccuracy(nowSeconds);
+      this.combatEngine.applyDashIframes(timing.rating, nowMs);
+
+      const dashDirection = axisX "'!== 0 ? (axisX > 0 ? 1 : -1) : this.galeFacing;
+      this.playerBody.velocity.x = dashDirection * DASH_SPEED;
+      this.playerBody.velocity.y *= 0.35;
+
+      this.galeFacing = dashDirection;
+
+      if (this.particles) {
+        emitDashParticles(this.particles, this.getPlayerCenter().x, this.getPlayerCenter().y);
+      }
+
+      this.audioManager.playSfx('"'dash', { pan: dashDirection * 0.25 });
+    }
+
+    if ("'!snapshot.justPressed.attack || !this.progress.unlockedAbilities.includes('"'windSlice')) {
+      return null;
+    }
+
+    const timing = this.beatManager.getTimingAccuracy(nowSeconds);
+    const directionInput: DirectionalInput = {
+      left: snapshot.actions.moveLeft,
+      right: snapshot.actions.moveRight,
+      up: snapshot.actions.moveUp,
+      down: snapshot.actions.moveDown,
+    };
+    const fallbackDirection = this.galeFacing > 0 ? 'right' : 'left';
+    const direction = this.combatEngine.resolveWindSliceDirection(directionInput, fallbackDirection);
+
+    const playerCenter = this.getPlayerCenter();
+    const attackCenter = {
+      x: playerCenter.x,
+      y: playerCenter.y,
+    };
+
+    if (direction === 'left') {
+      attackCenter.x -= ATTACK_REACH;
+    } else if (direction === 'right') {
+      attackCenter.x += ATTACK_REACH;
+    } else if (direction === 'up') {
+      attackCenter.y -= ATTACK_REACH;
+    } else {
+      attackCenter.y += ATTACK_REACH;
+    }
+
+    const attackBounds: AABB = {
+      x: attackCenter.x - ATTACK_BOX_WIDTH / 2,
+      y: attackCenter.y - ATTACK_BOX_HEIGHT / 2,
+      width: ATTACK_BOX_WIDTH,
+      height: ATTACK_BOX_HEIGHT,
+    };
+
+    if (this.particles) {
+      const particleFacing = direction === 'left' ? -1 : direction === 'right' ? 1 : this.galeFacing;
+      emitWindSliceParticles(this.particles, playerCenter.x, playerCenter.y, particleFacing);
+    }
+
+    this.audioManager.playWindSlice(undefined, {
+      pan: this.galeFacing * 0.2,
+      velocity: timing.rating === 'perfect' ? 1.15 : 1,
+    });
+
+    if (timing.rating === 'perfect') {
+      this.audioManager.playSfx('perfectBeatChime', { velocity: 0.8 });
+    }
+
+    return {
+      timing,
+      directionInput,
+      fallbackDirection,
+      attackBounds,
+    };
+  }
+
+  private stepEnemies(deltaMs: number, nowMs: number): EnemyFrameStep {
+    const measureBeat = this.beatManager.getCurrentMeasureBeat(nowMs / 1000);
+    const playerPosition = this.getPlayerCenter();
+
+    const enemyBounds: AABB[] = [];
+    const enemyBindingsByIndex: EnemyBinding[] = [];
+    const enemyAttackBounds: AABB[] = [];
+    const enemyAttackEnvelopes: EnemyAttackEnvelope[] = [];
+
+    const nextEnemies: EnemyBinding[] = [];
+
+    for (const enemy of this.enemies) {
+      if ("'!enemy.sprite.active) {
+        continue;
+      }
+
+      const result = tickEnemyAI(enemy.state, {
+        deltaMs,
+        nowMs,
+        measureBeat,
+        playerPosition,
+        playerContact: this.overlaps(this.enemyBoundsFor(enemy.state), this.playerBody.bounds),
+      });
+
+      enemy.state = result.state;
+      enemy.sprite.setPosition(result.state.position.x, result.state.position.y);
+
+      if (result.state.velocity.x !== 0) {
+        enemy.sprite.setFlipX(result.state.velocity.x < 0);
+      }
+
+      if (result.summons.length > 0) {
+        this.spawnSummonedEnemies(enemy.state, result.summons, nowMs);
+      }
+
+      if (!result.state.alive) {
+        this.finalizeEnemyDefeat(enemy);
+        continue;
+      }
+
+      nextEnemies.push(enemy);
+
+      enemyBounds.push(this.enemyBoundsFor(result.state));
+      enemyBindingsByIndex.push(enemy);
+
+      for (const attackEvent of result.attacks) {
+        const dedupeKey = `${enemy.state.id}:${attackEvent.moveId}:${this.currentBeatNumber}`;
+        if (this.processedEnemyAttackKeys.has(dedupeKey)) {
+          continue;
+        }
+
+        this.processedEnemyAttackKeys.add(dedupeKey);
+
+        enemyAttackBounds.push(this.enemyAttackBoundsFor(enemy.state, attackEvent));
+        enemyAttackEnvelopes.push({
+          binding: enemy,
+          event: attackEvent,
+        });
+      }
+    }
+
+    this.enemies = nextEnemies;
+
+    return {
+      enemyBounds,
+      enemyBindingsByIndex,
+      enemyAttackBounds,
+      enemyAttackEnvelopes,
+    };
+  }
+
+  private resolvePlayerAttackHits(
+    collisions: readonly PairCollision[],
+    enemyBindingsByIndex: readonly EnemyBinding[],
+    pendingAttack: PendingPlayerAttack | null,
+    nowMs: number,
+  ): void {
+    if (!pendingAttack) {
+      return;
+    }
+
+    const hitIndices = new Set<number>();
+    for (const collision of collisions) {
+      hitIndices.add(collision.targetIndex);
+    }
+
+    if (hitIndices.size === 0) {
+      this.inputStateManager.reportAttackResult('"'miss', nowMs, false);
+      return;
+    }
+
+    const firstIndex = [...hitIndices][0];
+    const firstTarget = enemyBindingsByIndex[firstIndex];
+
+    if ("'!firstTarget) {
+      this.inputStateManager.reportAttackResult('"'miss', nowMs, false);
+      return;
+    }
+
+    const sliceResult = this.combatEngine.windSlice({
+      target: firstTarget.state.id,
+      timing: pendingAttack.timing,
+      directionInput: pendingAttack.directionInput,
+      fallbackDirection: pendingAttack.fallbackDirection,
+    });
+
+    this.inputStateManager.reportAttackResult('hit', nowMs, pendingAttack.timing.rating "'!== '"'miss');
+
+    for (const enemyIndex of hitIndices) {
+      const binding = enemyBindingsByIndex[enemyIndex];
+      if ("'!binding || !binding.state.alive) {
+        continue;
+      }
+
+      const damageResult = applyEnemyDamage(binding.state, sliceResult.totalDamage);
+      binding.state = damageResult.state;
+
+      this.audioManager.playSfx(ENEMY_HIT_SFX[binding.state.enemyId], { velocity: 0.95 });
+
+      if (this.particles) {
+        emitHitSparks(this.particles, binding.state.position.x, binding.state.position.y);
+      }
+
+      if (damageResult.phaseChanged !== null) {
+        this.audioManager.playSfx('"'bossPhaseChange', { velocity: 0.9 });
+        this.audioManager.setBossPhase(damageResult.phaseChanged);
+      }
+
+      if (damageResult.defeated) {
+        this.finalizeEnemyDefeat(binding);
+      }
+    }
+  }
+
+  private resolveEnemyAttackHits(
+    hitIndices: readonly number[],
+    envelopes: readonly EnemyAttackEnvelope[],
+    parryPressed: boolean,
+    nowMs: number,
+  ): void {
+    if (hitIndices.length === 0) {
+      return;
+    }
+
+    const pending = new Set<number>(hitIndices);
+
+    if (parryPressed) {
+      let parryIndex: number | null = null;
+
+      for (const index of pending) {
+        const event = envelopes[index];
+        if (event?.event.attack.parryable) {
+          parryIndex = index;
+          break;
+        }
+      }
+
+      if (parryIndex === null) {
+        parryIndex = [...pending][0] ?? null;
+      }
+
+      if (parryIndex "'!== null) {
+        const envelope = envelopes[parryIndex];
+        if (envelope) {
+          const parryResult = this.combatEngine.attemptParry({
+            attack: envelope.event.attack,
+            attackTimestamp: nowMs,
+            inputTimestamp: nowMs,
+          });
+
+          if (parryResult.success) {
+            this.audioManager.playSfx('"'parrySuccess', { velocity: 0.95 });
+
+            if (this.particles) {
+              const center = this.getPlayerCenter();
+              emitHitSparks(this.particles, center.x, center.y - 8);
+            }
+
+            if (parryResult.rewardTriggered || parryResult.timing.rating === 'perfect') {
+              this.audioManager.playSfx('perfectBeatChime', { velocity: 0.7 });
+            }
+
+            if (parryResult.burstDamage > 0 && envelope.binding.state.alive) {
+              const damageResult = applyEnemyDamage(envelope.binding.state, parryResult.burstDamage);
+              envelope.binding.state = damageResult.state;
+              if (damageResult.defeated) {
+                this.finalizeEnemyDefeat(envelope.binding);
+              }
+            }
+          } else {
+            this.audioManager.playSfx('parryFail', { velocity: 0.9 });
+            this.applyPlayerDamage(envelope.event.attack.damage, envelope.binding.state.position, nowMs);
+          }
+        }
+
+        pending.delete(parryIndex);
+      }
+    }
+
+    for (const index of pending) {
+      const envelope = envelopes[index];
+      if ("'!envelope) {
+        continue;
+      }
+
+      this.applyPlayerDamage(envelope.event.attack.damage, envelope.binding.state.position, nowMs);
+    }
+  }
+
+  private resolveContactDamage(
+    hitEnemyIndices: readonly number[],
+    enemyBindingsByIndex: readonly EnemyBinding[],
+    nowMs: number,
+  ): void {
+    if (hitEnemyIndices.length === 0) {
+      return;
+    }
+
+    const firstIndex = hitEnemyIndices[0];
+    const enemy = enemyBindingsByIndex[firstIndex];
+    if (!enemy) {
+      return;
+    }
+
+    this.applyPlayerDamage(CONTACT_DAMAGE, enemy.state.position, nowMs);
+  }
+
+  private applyPlayerDamage(amount: number, sourcePosition: Vector2, nowMs: number): void {
+    const playerCenter = this.getPlayerCenter();
+    const direction = this.directionFrom(sourcePosition, playerCenter);
+
+    const damageResult = this.combatEngine.takeDamage({
+      damage: amount,
+      direction,
+      timestamp: nowMs,
+      knockbackForce: amount * 5,
+    });
+
+    if (!damageResult.applied) {
+      return;
+    }
+
+    this.playerBody.velocity.x += damageResult.knockback.x * 0.8;
+    this.playerBody.velocity.y += damageResult.knockback.y * 0.2;
+
+    this.audioManager.playSfx('"'playerHit', { velocity: 1 });
+    if (this.particles) {
+      emitHitSparks(this.particles, playerCenter.x, playerCenter.y - 10);
+    }
+
+    this.syncHealthFromCombat();
+
+    if (damageResult.isDead) {
+      this.respawnInCurrentRoom();
+    }
+  }
+
+  private respawnInCurrentRoom(): void {
+    const spawnPoint = tileToWorldCenter(defaultGaleSpawnTile(this.currentRoom));
+    this.setPlayerCenter(clampWorldPositionToRoom(spawnPoint, this.currentRoom));
+    this.playerBody.velocity = { x: 0, y: 0 };
+    this.playerBody.acceleration = { x: 0, y: 0 };
+
+    this.combatEngine.heal(this.combatEngine.getMaxHealth());
+    this.combatEngine.clearIframes();
+    this.syncHealthFromCombat();
+
+    this.audioManager.playSfx('savePointChime', { velocity: 0.7 });
+  }
+
+  private clampPlayerToRoom(): void {
+    const center = this.getPlayerCenter();
+    const clamped = clampWorldPositionToRoom(center, this.currentRoom);
+
+    if (center.x === clamped.x && center.y === clamped.y) {
+      return;
+    }
+
+    this.setPlayerCenter(clamped);
+
+    if (center.x "'!== clamped.x) {
+      this.playerBody.velocity.x = 0;
+    }
+    if (center.y !== clamped.y) {
+      this.playerBody.velocity.y = 0;
+    }
+  }
+
+  private setRoom(roomId: RoomId, spawnTile: TilePoint): void {
+    this.currentRoom = getRoom(roomId);
+    this.progress = {
+      ...this.progress,
+      currentRoom: roomId,
+    };
+
+    for (const tile of this.roomTiles) {
+      tile.destroy();
+    }
+    this.roomTiles = renderRoomTiles(this, this.currentRoom).tiles;
+
+    this.destroyEnemies();
+    this.spawnEnemies(roomId);
+
+    this.roomWorldSize = getRoomWorldSize(this.currentRoom);
+
+    const spawnPoint = clampWorldPositionToRoom(tileToWorldCenter(spawnTile), this.currentRoom);
+    this.setPlayerCenter(spawnPoint);
+    this.playerBody.velocity = { x: 0, y: 0 };
+    this.playerBody.acceleration = { x: 0, y: 0 };
+
+    const camera = this.cameras.main;
+    camera.setBounds(0, 0, this.roomWorldSize.width, this.roomWorldSize.height);
+    camera.startFollow(this.gale, true, 0.18, 0.18);
+    camera.setZoom(1.3);
+
+    this.resetParticlesForRoom(roomId);
+    this.hud.setRoomName(roomId);
+
+    if (roomId === '"'bossArena') {
+      this.audioManager.setBossEncounterActive(true, 1);
+    } else {
+      this.audioManager.setBossEncounterActive(false);
+    }
+  }
+
+  private spawnEnemies(roomId: RoomId): void {
+    const spawned = this.spawnManager.spawnRoom(roomId);
+    this.enemies = spawned.map((state) => {
+      const sprite = this.add.sprite(state.position.x, state.position.y, ENEMY_TEXTURE_BY_ID[state.enemyId]).setDepth(20);
+      if (state.enemyId === 'hummingbird') {
+        sprite.setScale(0.92);
+      } else if (state.enemyId === 'xochipilli') {
+        sprite.setScale(1.2);
+      }
+
+      return {
+        state,
+        sprite,
+      };
+    });
+  }
+
+  private destroyEnemies(): void {
+    for (const enemy of this.enemies) {
+      enemy.sprite.destroy();
+    }
+    this.enemies = [];
+  }
+
+  private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+    if ("'!enemy.sprite.active) {
+      return;
+    }
+
+    this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+
+    if (enemy.state.enemyId === '"'xochipilli') {
+      this.progress = {
+        ...this.progress,
+        bossDefeated: true,
+      };
+      this.audioManager.notifyBossDefeated();
+    }
+
+    this.audioManager.playSfx(ENEMY_DEATH_SFX[enemy.state.enemyId], { velocity: 0.95 });
+
+    this.tweens.add({
+      targets: enemy.sprite,
+      alpha: 0,
+      duration: 220,
+      ease: 'Quad.In',
+      onComplete: () => enemy.sprite.destroy(),
+    });
+  }
+
+  private spawnSummonedEnemies(
+    sourceState: EnemyState,
+    summons: readonly EnemySummonEvent[],
+    nowMs: number,
+  ): void {
+    for (const summon of summons) {
+      for (let index = 0; index < summon.count; index += 1) {
+        const dedupeKey = "'`${sourceState.id}:${summon.summonEnemyId}:${this.currentBeatNumber}:${index}`;
+        if (this.processedSummonKeys.has(dedupeKey)) {
+          continue;
+        }
+        this.processedSummonKeys.add(dedupeKey);
+
+        const offset = (index - (summon.count - 1) / 2) * TILE_SIZE;
+        const summoned = createEnemyState(summon.summonEnemyId, {
+          id: `${sourceState.id}-summon-${nowMs}-${index}`,
+          x: sourceState.position.x + offset,
+          y: sourceState.position.y + TILE_SIZE,
+          patrolRadius: TILE_SIZE * 2,
+        });
+
+        const sprite = this.add.sprite(
+          summoned.position.x,
+          summoned.position.y,
+          ENEMY_TEXTURE_BY_ID[summoned.enemyId],
+        ).setDepth(20);
+
+        if (summoned.enemyId === '"'hummingbird') {
+          sprite.setScale(0.92);
+        }
+
+        this.enemies.push({
+          state: summoned,
+          sprite,
+        });
+      }
+    }
+  }
+
+  private tryRoomTransition(): void {
+    const playerTile = worldToTile(this.getPlayerCenter());
+    const transition = attemptRoomTransition(
+      {
+        ...this.progress,
+        health: this.combatEngine.getHealth(),
+        maxHealth: this.combatEngine.getMaxHealth(),
+      },
+      playerTile.x,
+      playerTile.y,
+    );
+
+    if ("'!transition.transitioned || !transition.toRoom || transition.toX === undefined || transition.toY === undefined) {
+      return;
+    }
+
+    this.progress = {
+      ...transition.progress,
+      health: this.combatEngine.getHealth(),
+      maxHealth: this.combatEngine.getMaxHealth(),
+    };
+
+    this.setRoom(transition.toRoom, { x: transition.toX, y: transition.toY });
+  }
+
+  private resetParticlesForRoom(roomId: RoomId): void {
+    if (this.particles) {
+      destroyGameplayParticles(this.particles);
+    }
+
+    this.particles = createGameplayParticles(this, this.roomWorldSize);
+    this.particles.waterfall.setVisible(roomId === '"'waterfallClimb');
+  }
+
+  private syncPlayerSpriteToBody(): void {
+    const center = this.getPlayerCenter();
+    this.gale.setPosition(center.x, center.y);
+    this.gale.setScale(this.playerGrounded ? 1.05 : 1.08);
+    this.gale.setFlipX(this.galeFacing < 0);
+  }
+
+  private syncHealthFromCombat(): void {
+    const health = this.combatEngine.getHealth();
+    const maxHealth = this.combatEngine.getMaxHealth();
+
+    this.progress = {
+      ...this.progress,
+      health,
+      maxHealth,
+    };
+
+    this.hud.setHealth(health, maxHealth);
+  }
+
+  private getPlayerCenter(): Vector2 {
+    return {
+      x: this.playerBody.bounds.x + this.playerBody.bounds.width / 2,
+      y: this.playerBody.bounds.y + this.playerBody.bounds.height / 2,
+    };
+  }
+
+  private setPlayerCenter(position: Vector2): void {
+    this.playerBody.bounds.x = position.x - this.playerBody.bounds.width / 2;
+    this.playerBody.bounds.y = position.y - this.playerBody.bounds.height / 2;
+    this.syncPlayerSpriteToBody();
+  }
+
+  private enemyBoundsFor(state: EnemyState): AABB {
+    const width = state.enemyId === 'xochipilli' ? 36 : state.enemyId === 'stoneSentinel' ? 30 : 24;
+    const height = state.enemyId === 'xochipilli' ? 38 : state.enemyId === 'hummingbird' ? 20 : 24;
+
+    return {
+      x: state.position.x - width / 2,
+      y: state.position.y - height / 2,
+      width,
+      height,
+    };
+  }
+
+  private enemyAttackBoundsFor(state: EnemyState, attackEvent: EnemyAttackEvent): AABB {
+    const { hitbox } = attackEvent.attack;
+
+    return {
+      x: state.position.x + hitbox.offsetX - hitbox.width / 2,
+      y: state.position.y + hitbox.offsetY - hitbox.height / 2,
+      width: hitbox.width,
+      height: hitbox.height,
+    };
+  }
+
+  private overlaps(first: AABB, second: AABB): boolean {
+    return (
+      first.x < second.x + second.width
+      && first.x + first.width > second.x
+      && first.y < second.y + second.height
+      && first.y + first.height > second.y
+    );
+  }
+
+  private directionFrom(source: Vector2, target: Vector2): 'left' | 'right' | 'up' | 'down' {
+    const deltaX = target.x - source.x;
+    const deltaY = target.y - source.y;
+
+    if (Math.abs(deltaX) >= Math.abs(deltaY)) {
+      return deltaX >= 0 ? 'right' : 'left';
+    }
+
+    return deltaY >= 0 ? 'down' : 'up';
+  }
+
+  private exposeDebugHooks(): void {
+    const root = globalThis as typeof globalThis & {
+      __galeScene?: GameScene;
+      render_game_to_text?: () => string;
+      advanceTime?: (ms: number) => void;
+    };
+
+    root.__galeScene = this;
+    root.render_game_to_text = () => {
+      const player = this.getPlayerCenter();
+      const payload = {
+        coordinateSystem: 'origin at top-left, +x right, +y down',
+        room: this.currentRoom.id,
+        beat: this.beatManager.getVisualTiming(this.time.now / 1000),
+        health: {
+          current: this.combatEngine.getHealth(),
+          max: this.combatEngine.getMaxHealth(),
+        },
+        player: {
+          x: Number(player.x.toFixed(2)),
+          y: Number(player.y.toFixed(2)),
+          velocity: {
+            x: Number(this.playerBody.velocity.x.toFixed(2)),
+            y: Number(this.playerBody.velocity.y.toFixed(2)),
+          },
+          grounded: this.playerGrounded,
+          facing: this.galeFacing,
+        },
+        enemies: this.enemies
+          .filter((enemy) => enemy.state.alive && enemy.sprite.active)
+          .map((enemy) => ({
+            id: enemy.state.id,
+            type: enemy.state.enemyId,
+            x: Number(enemy.state.position.x.toFixed(2)),
+            y: Number(enemy.state.position.y.toFixed(2)),
+            hp: enemy.state.hp,
+          })),
+      };
+
+      return JSON.stringify(payload);
+    };
+
+    root.advanceTime = (ms: number) => {
+      const frameMs = 1000 / 60;
+      const frames = Math.max(1, Math.round(ms / frameMs));
+
+      for (let frame = 0; frame < frames; frame += 1) {
+        const syntheticNow = this.time.now + frameMs * (frame + 1);
+        this.update(syntheticNow, frameMs);
+      }
+    };
+  }
+
+  private cleanup(): void {
+    for (const tile of this.roomTiles) {
+      tile.destroy();
+    }
+    this.roomTiles = [];
+
+    this.destroyEnemies();
+
+    if (this.particles) {
+      destroyGameplayParticles(this.particles);
+      this.particles = null;
+    }
+
+    this.offBeatListener?.();
+    this.offBeatListener = null;
+
+    const keyboard = this.input.keyboard;
+    if (keyboard) {
+      keyboard.off('keydown', this.onKeyboardDown);
+      keyboard.off('keyup', this.onKeyboardUp);
+    }
+
+    this.audioManager.dispose();
+    this.hud?.destroy();
+
+    const root = globalThis as typeof globalThis & {
+      __galeScene?: GameScene;
+      render_game_to_text?: () => string;
+      advanceTime?: (ms: number) => void;
+    };
+
+    if (root.__galeScene === this) {
+      delete root.__galeScene;
+    }
+    if (root.render_game_to_text "'!== undefined) {
+      delete root.render_game_to_text;
+    }
+    if (root.advanceTime !== undefined) {
+      delete root.advanceTime;
+    }
+  }
+}
+
+export default GameScene;
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Starting main entry creation**
+codex
+I’ve replaced `GameScene` with the integrated systems loop; next I’m adding `src/main.ts` to boot Phaser from `gameConfig` and make hot-reload-safe startup so `npm run dev` can run cleanly.
+exec
+/bin/bash -lc "cat > src/main.ts <<'EOF'
+import Phaser from 'phaser';
+import { gameConfig } from './scenes';
+
+type GlobalGameStore = typeof globalThis & {
+  __GALE_FIFTH_SUN_GAME__?: Phaser.Game;
+};
+
+const root = globalThis as GlobalGameStore;
+
+if (root.__GALE_FIFTH_SUN_GAME__) {
+  root.__GALE_FIFTH_SUN_GAME__.destroy(true);
+}
+
+const game = new Phaser.Game(gameConfig);
+root.__GALE_FIFTH_SUN_GAME__ = game;
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    game.destroy(true);
+    if (root.__GALE_FIFTH_SUN_GAME__ === game) {
+      delete root.__GALE_FIFTH_SUN_GAME__;
+    }
+  });
+}
+
+export default game;
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Creating core systems integration test**
+codex
+Next I’m adding a Vitest integration test under `tests/integration/` that instantiates the integrated core modules together (beat/audio/input/physics/combat/enemies/levels) and runs a tiny frame step to ensure bootstrap doesn’t throw.
+exec
+/bin/bash -lc "mkdir -p tests/integration && cat > tests/integration/systems-integration.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+import { AudioManager } from '../../src/audio';
+import { BeatManager } from '../../src/beat';
+import CombatEngine from '../../src/combat';
+import { RoomSpawnManager } from '../../src/enemies';
+import InputStateManager from '../../src/input';
+import { createInitialProgress, getRoom } from '../../src/levels';
+import { PhysicsEngine } from '../../src/physics';
+
+describe('systems integration bootstrap', () => {
+  it('instantiates core gameplay systems without throwing', () => {
+    expect(() => {
+      const progress = createInitialProgress({ unlockedAbilities: ['windSlice', 'dash'] });
+      const room = getRoom(progress.currentRoom);
+
+      const beat = new BeatManager({
+        bpm: 120,
+        startTime: 0,
+        getCurrentTime: () => 0,
+      });
+
+      const audio = new AudioManager({
+        audioContext: null,
+        autoStartAmbient: false,
+        onBpmChange: (bpm) => beat.setBpm(bpm, 0),
+      });
+
+      const input = new InputStateManager();
+      const physics = new PhysicsEngine();
+      const combat = new CombatEngine({
+        health: progress.health,
+        maxHealth: progress.maxHealth,
+      });
+      const spawnManager = new RoomSpawnManager();
+
+      const spawned = spawnManager.spawnRoom(room.id);
+      const enemyBoxes = spawned.map((enemy) => ({
+        x: enemy.position.x - 12,
+        y: enemy.position.y - 12,
+        width: 24,
+        height: 24,
+      }));
+
+      const inputSnapshot = input.update({
+        now: 0,
+        grounded: false,
+        touchingWall: false,
+        verticalVelocity: 0,
+        abilities: progress.unlockedAbilities,
+      });
+
+      const timing = beat.getTimingAccuracy(0);
+      combat.windSlice({
+        target: spawned[0]?.id ?? 'dummy-target',
+        timing,
+      });
+
+      physics.stepPlayer({
+        body: {
+          bounds: { x: 32, y: 32, width: 20, height: 28 },
+          velocity: { x: 0, y: 0 },
+          acceleration: { x: 0, y: 0 },
+        },
+        tiles: room.tiles,
+        deltaSeconds: 1 / 60,
+        enemies: enemyBoxes,
+        playerAttacks: [{ x: 40, y: 40, width: 24, height: 18 }],
+        enemyAttacks: [{ x: 50, y: 50, width: 16, height: 16 }],
+      });
+
+      audio.handleBeat({
+        beatNumber: 1,
+        measureBeat: 1,
+        timestamp: 0,
+      });
+      audio.playWindSlice(1);
+      audio.setBossEncounterActive(true, 1);
+      audio.update();
+      audio.dispose();
+
+      beat.update(0);
+
+      expect(inputSnapshot.state).toBeTypeOf('string');
+      expect(spawned.length).toBeGreaterThan(0);
+    }).not.toThrow();
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Preparing progress update**
+codex
+I’ve finished the core code edits (`GameScene`, `main.ts`, integration test) and I’m updating `progress.md` now so the current phase work is documented before running validation.
+exec
+/bin/bash -lc "cat >> progress.md <<'EOF'
+
+- New objective: Integrate all systems and finalize the main game loop.
+- Replaced "'`src/scenes/GameScene.ts` with a systems-driven integration loop:
+  - Added `AudioManager`, `BeatManager`, `PhysicsEngine`, `InputStateManager`, and `CombatEngine` wiring.
+  - Update pipeline now runs beat/audio updates, input state update, enemy AI tick, physics step, combat resolution, HUD sync, and room transitions.
+  - Added combat event SFX routing (wind slice, dash, parry success/fail, player hit, enemy hit/death, boss phase shift, perfect beat cue).
+  - HUD now updates from combat health state and beat visual timing every frame.
+  - Added debug hooks: `window.render_game_to_text` and `window.advanceTime(ms)` for deterministic test stepping.
+- Added `src/main.ts` and now instantiate Phaser `Game` from `gameConfig` exported by `src/scenes/index.ts`.
+- Added integration test:
+  - `tests/integration/systems-integration.test.ts`
+  - Verifies core systems instantiate together and execute a minimal step sequence without throwing.
+- Next: run tests/build, then run the Playwright web-game client loop for smoke validation if available.
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Preparing targeted test run and build**
+codex
+I’m in verification now: first running the new integration test, then full test/build to catch TypeScript or runtime wiring issues from the refactor.
+exec
+/bin/bash -lc 'npm test -- tests/integration/systems-integration.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 1.47s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run tests/integration/systems-integration.test.ts
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/integration/systems-integration.test.ts (1 test) 20ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  19:19:44
+   Duration  926ms (transform 554ms, setup 0ms, import 651ms, tests 20ms, environment 0ms)
+
+ exited 2 in 4.21s:
+
+> gale-fifth-sun@0.0.0 build
+> tsc && vite build
+
+src/main.ts(17,17): error TS2339: Property 'hot' does not exist on type 'ImportMeta'.
+src/main.ts(18,15): error TS2339: Property 'hot' does not exist on type 'ImportMeta'.
+
+thinking
+**Fixing import.meta.hot typing**
+codex
+The integration test passed; build failed only on `import.meta.hot` typing in `main.ts`. I’m applying a small type-safe fix so HMR cleanup compiles under strict TypeScript.
+exec
+/bin/bash -lc "cat > src/main.ts <<'EOF'
+import Phaser from 'phaser';
+import { gameConfig } from './scenes';
+
+type GlobalGameStore = typeof globalThis & {
+  __GALE_FIFTH_SUN_GAME__?: Phaser.Game;
+};
+
+type ImportMetaWithHot = ImportMeta & {
+  hot?: {
+    dispose(callback: () => void): void;
+  };
+};
+
+const root = globalThis as GlobalGameStore;
+
+if (root.__GALE_FIFTH_SUN_GAME__) {
+  root.__GALE_FIFTH_SUN_GAME__.destroy(true);
+}
+
+const game = new Phaser.Game(gameConfig);
+root.__GALE_FIFTH_SUN_GAME__ = game;
+
+const hot = (import.meta as ImportMetaWithHot).hot;
+if (hot) {
+  hot.dispose(() => {
+    game.destroy(true);
+    if (root.__GALE_FIFTH_SUN_GAME__ === game) {
+      delete root.__GALE_FIFTH_SUN_GAME__;
+    }
+  });
+}
+
+export default game;
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Running full build and tests**
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 5.23s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/scenes/ui-math.test.ts (19 tests) 24ms
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 46ms
+ ✓ tests/audio/AudioManager.test.ts (24 tests) 315ms
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 77ms
+ ✓ tests/levels/levels.test.ts (46 tests) 127ms
+ ✓ tests/enemies/state-machine.test.ts (48 tests) 65ms
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 108ms
+ ✓ tests/integration/systems-integration.test.ts (1 test) 33ms
+ ✓ tests/input/stateMachine.test.ts (22 tests) 49ms
+ ✓ tests/enemies/spawns.test.ts (14 tests) 41ms
+ ✓ tests/scenes/scene-math.test.ts (10 tests) 34ms
+ ✓ tests/enemies/definitions.test.ts (23 tests) 28ms
+ ✓ tests/input/actions.test.ts (9 tests) 46ms
+ succeeded in 14.10s:
+
+> gale-fifth-sun@0.0.0 build
+> tsc && vite build
+
+vite v7.3.1 building client environment for production...
+transforming...
+✓ 47 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                    0.33 kB │ gzip:   0.25 kB
+dist/assets/index-Bn5o06-z.js  1,294.81 kB │ gzip: 357.69 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 7.03s
+
+thinking
+**Planning dev server and client run**
+codex
+Build and full test suite are green. I’m now doing the skill-required browser smoke pass: launching `npm run dev` and running the Playwright client script against the local URL to verify the loop behaves in-browser.
+exec
+/bin/bash -lc 'command -v npx && ls -la "$HOME/.codex/skills/develop-web-game/scripts" && ls -la "$HOME/.codex/skills/develop-web-game/references"' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+/home/geni/.nvm/versions/node/v20.19.5/bin/npx
+total 20
+drwxrwxr-x 2 geni geni 4096 Feb 15 15:17 .
+drwxrwxr-x 6 geni geni 4096 Feb 15 15:17 ..
+-rw-rw-r-- 1 geni geni 9963 Feb 15 15:17 web_game_playwright_client.js
+total 12
+drwxrwxr-x 2 geni geni 4096 Feb 15 15:17 .
+drwxrwxr-x 6 geni geni 4096 Feb 15 15:17 ..
+-rw-rw-r-- 1 geni geni  141 Feb 15 15:17 action_payloads.json
+exec
+/bin/bash -lc 'npm run dev -- --host 127.0.0.1 --port 4173' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 274ms:
+error when starting dev server:
+Error: listen EPERM: operation not permitted 127.0.0.1:4173
+    at Server.setupListenHandle [as _listen2] (node:net:1886:21)
+    at listenInCluster (node:net:1965:12)
+    at doListen (node:net:2139:7)
+    at process.processTicksAndRejections (node:internal/process/task_queues:83:21)
+⠙[1G[0K
+
+thinking
+**Attempting client run despite sandbox limits**
+codex
+The sandbox blocks opening a local listening port (`vite` fails with `EPERM`), so I can’t run an actual in-browser dev server here. I’ll still run the Playwright client once to capture the explicit failure mode in this environment and document it clearly.
+exec
+/bin/bash -lc 'node "$HOME/.codex/skills/develop-web-game/scripts/web_game_playwright_client.js" --url http://127.0.0.1:4173 --actions-file "$HOME/.codex/skills/develop-web-game/references/action_payloads.json" --iterations 1 --pause-ms 200' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 51ms:
+node:internal/modules/esm/resolve:873
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /home/geni/.codex/skills/develop-web-game/scripts/web_game_playwright_client.js
+    at packageResolve (node:internal/modules/esm/resolve:873:9)
+    at moduleResolve (node:internal/modules/esm/resolve:946:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+    at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+    at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+    at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v20.19.5
+
+thinking
+**Noting Playwright installation blocker**
+codex
+I captured both environment blockers for the skill loop (`vite` port bind denied and missing `playwright` package), and I’m logging those in `progress.md` before I summarize the completed integration work.
+exec
+/bin/bash -lc "cat >> progress.md <<'EOF'
+- Verification results:
+  - "'`npm test -- tests/integration/systems-integration.test.ts` passed.
+  - `npm run build` passed.
+  - Full `npm test` passed.
+- Web-game skill smoke-loop blockers in this sandbox:
+  - `npm run dev -- --host 127.0.0.1 --port 4173` fails with `listen EPERM` (sandbox disallows opening local listener socket).
+  - Playwright client script fails because `playwright` package is not installed in this environment.
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Reviewing final modifications**
+exec
+/bin/bash -lc 'git status --short' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 128 in 51ms:
+fatal: not a git repository (or any of the parent directories): .git
+
+thinking
+**Identifying repeated enemy defeat finalization bug**
+codex
+I spotted a small gameplay edge case while reviewing the new loop: defeated enemies could re-trigger defeat handling during fade-out. I’m applying a quick guard so defeat SFX/tweens fire exactly once per enemy.
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -761,3 +761,3 @@
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+@@ -765,2 +765,4 @@
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+apply_patch(auto_approved=true) exited 0 in 15ms:
+Success. Updated the following files:
+M src/scenes/GameScene.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+
+thinking
+**Rerunning build to verify patch**
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 10.67s:
+vite v7.3.1 building client environment for production...
+transforming...
+✓ 47 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                    0.33 kB │ gzip:   0.24 kB
+dist/assets/index-Du7K-7n7.js  1,294.89 kB │ gzip: 357.72 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 7.18s
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+
+thinking
+**Considering quick integration test**
+exec
+/bin/bash -lc 'npm test -- tests/integration/systems-integration.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 896ms:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/integration/systems-integration.test.ts (1 test) 8ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  19:21:13
+   Duration  475ms (transform 276ms, setup 0ms, import 325ms, tests 8ms, environment 0ms)
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+
+thinking
+**Updating progress with patch**
+exec
+/bin/bash -lc "cat >> progress.md <<'EOF'
+- Follow-up polish:
+  - Added one-shot defeat guard in "'`GameScene.finalizeEnemyDefeat` to prevent repeated death handling/SFX while fade tween runs.
+  - Re-verified with `npm run build` and `npm test -- tests/integration/systems-integration.test.ts`.
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+
+thinking
+**Planning test line number gathering**
+codex
+I’m doing one final pass to collect exact file references/line anchors for you, then I’ll send the concise change summary and validation results.
+exec
+/bin/bash -lc "nl -ba src/main.ts | sed -n '1,220p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/scenes/GameScene.ts | sed -n '621,980p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'nl -ba progress.md | tail -n 80' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/scenes/GameScene.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/scenes/GameScene.ts | sed -n '261,620p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/integration/systems-integration.test.ts | sed -n '1,220p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+     1	import Phaser from 'phaser';
+     2	import { gameConfig } from './scenes';
+     3	
+     4	type GlobalGameStore = typeof globalThis & {
+     5	  __GALE_FIFTH_SUN_GAME__?: Phaser.Game;
+     6	};
+     7	
+     8	type ImportMetaWithHot = ImportMeta & {
+     9	  hot?: {
+    10	    dispose(callback: () => void): void;
+    11	  };
+    12	};
+    13	
+    14	const root = globalThis as GlobalGameStore;
+    15	
+    16	if (root.__GALE_FIFTH_SUN_GAME__) {
+    17	  root.__GALE_FIFTH_SUN_GAME__.destroy(true);
+    18	}
+    19	
+    20	const game = new Phaser.Game(gameConfig);
+ succeeded in 51ms:
+   621	  private resolveContactDamage(
+   622	    hitEnemyIndices: readonly number[],
+   623	    enemyBindingsByIndex: readonly EnemyBinding[],
+   624	    nowMs: number,
+   625	  ): void {
+   626	    if (hitEnemyIndices.length === 0) {
+   627	      return;
+   628	    }
+   629	
+   630	    const firstIndex = hitEnemyIndices[0];
+   631	    const enemy = enemyBindingsByIndex[firstIndex];
+   632	    if (!enemy) {
+   633	      return;
+   634	    }
+   635	
+   636	    this.applyPlayerDamage(CONTACT_DAMAGE, enemy.state.position, nowMs);
+   637	  }
+   638	
+   639	  private applyPlayerDamage(amount: number, sourcePosition: Vector2, nowMs: number): void {
+   640	    const playerCenter = this.getPlayerCenter();
+ succeeded in 51ms:
+     1	Original prompt: Objective: Implement Enemies & Boss logic for "Gale of the Fifth Sun" in src/enemies with four enemy AIs, 3-phase Xochipilli boss AI, unparryable flag support, room spawn management, pure TypeScript (no Phaser), and at least 40 Vitest tests in tests/enemies/.
+     2	
+     3	- Initialized progress tracking.
+     4	- Confirmed no existing src/enemies directory.
+     5	- Read shared types/constants and existing module/test conventions.
+     6	- Next: implement enemy state machines + boss logic API, then add exhaustive tests.
+     7	
+     8	- Implemented `src/enemies` module:
+     9	  - `types.ts` for enemy/boss state contracts and tick/damage/spawn interfaces.
+    10	  - `definitions.ts` for enemy stat blocks, attack templates, and Xochipilli phase patterns.
+    11	  - `stateMachine.ts` for creation helpers, per-enemy AI reducers, boss phase/BPM logic, damage application, and unparryable helpers.
+    12	  - `spawns.ts` for default room spawn table and `RoomSpawnManager` lifecycle tracking.
+    13	  - `index.ts` export surface for enemies subsystem.
+    14	- Added enemy tests:
+    15	  - `tests/enemies/definitions.test.ts`
+    16	  - `tests/enemies/state-machine.test.ts`
+    17	  - `tests/enemies/spawns.test.ts`
+    18	- Verification:
+    19	  - `npm test -- tests/enemies` passed (85 tests).
+    20	  - `npm test` passed (294 tests total).
+ succeeded in 51ms:
+     1	import Phaser from 'phaser';
+     2	import { AudioManager, type AudioSfxId } from '../audio';
+     3	import { BeatManager } from '../beat';
+     4	import CombatEngine, { type DirectionalInput } from '../combat';
+     5	import {
+     6	  applyEnemyDamage,
+     7	  createEnemyState,
+     8	  RoomSpawnManager,
+     9	  tickEnemyAI,
+    10	  type EnemyAttackEvent,
+    11	  type EnemyState,
+    12	  type EnemySummonEvent,
+    13	} from '../enemies';
+    14	import InputStateManager, { type InputStateSnapshot } from '../input';
+    15	import { attemptRoomTransition, createInitialProgress, getRoom } from '../levels';
+    16	import { PhysicsEngine, type PairCollision, type PhysicsBody } from '../physics';
+    17	import {
+    18	  createGameplayParticles,
+    19	  destroyGameplayParticles,
+    20	  emitDashParticles,
+ succeeded in 50ms:
+   261	    this.resolveEnemyAttackHits(
+   262	      physicsStep.enemyAttackCollisions,
+   263	      enemyFrame.enemyAttackEnvelopes,
+   264	      inputSnapshot.justPressed.parry,
+   265	      time,
+   266	    );
+   267	
+   268	    this.resolveContactDamage(physicsStep.playerEnemyCollisions, enemyFrame.enemyBindingsByIndex, time);
+   269	
+   270	    this.syncPlayerSpriteToBody();
+   271	    this.tryRoomTransition();
+   272	  }
+   273	
+   274	  private configureInput(): void {
+   275	    const keyboard = this.input.keyboard;
+   276	    if (!keyboard) {
+   277	      return;
+   278	    }
+   279	
+   280	    this.actionKeys = {
+ succeeded in 51ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	import { AudioManager } from '../../src/audio';
+     3	import { BeatManager } from '../../src/beat';
+     4	import CombatEngine from '../../src/combat';
+     5	import { RoomSpawnManager } from '../../src/enemies';
+     6	import InputStateManager from '../../src/input';
+     7	import { createInitialProgress, getRoom } from '../../src/levels';
+     8	import { PhysicsEngine } from '../../src/physics';
+     9	
+    10	describe('systems integration bootstrap', () => {
+    11	  it('instantiates core gameplay systems without throwing', () => {
+    12	    expect(() => {
+    13	      const progress = createInitialProgress({ unlockedAbilities: ['windSlice', 'dash'] });
+    14	      const room = getRoom(progress.currentRoom);
+    15	
+    16	      const beat = new BeatManager({
+    17	        bpm: 120,
+    18	        startTime: 0,
+    19	        getCurrentTime: () => 0,
+    20	      });
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+
+thinking
+**Running quick full test pass**
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 3.01s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 35ms
+ ✓ tests/levels/levels.test.ts (46 tests) 52ms
+ ✓ tests/audio/AudioManager.test.ts (24 tests) 105ms
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 56ms
+ ✓ tests/enemies/state-machine.test.ts (48 tests) 42ms
+ ✓ tests/input/stateMachine.test.ts (22 tests) 34ms
+ ✓ tests/input/actions.test.ts (9 tests) 10ms
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 18ms
+ ✓ tests/enemies/spawns.test.ts (14 tests) 15ms
+ ✓ tests/scenes/scene-math.test.ts (10 tests) 13ms
+ ✓ tests/enemies/definitions.test.ts (23 tests) 15ms
+ ✓ tests/scenes/ui-math.test.ts (19 tests) 14ms
+ ✓ tests/input/buffer.test.ts (6 tests) 9ms
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+exec
+/bin/bash -lc "cat >> progress.md <<'EOF'
+- Final regression check:
+  - Re-ran full "'`npm test` after the defeat-guard patch; all tests pass (357/357).
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+
+thinking
+**Summarizing implementation and verification**
+
+Implemented end-to-end integration:
+
+- [`/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/main.ts`](file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/main.ts) instantiates Phaser game from gameConfig  
+- [`/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/GameScene.ts`](file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/GameScene.ts) update method orchestrates Beat, Audio, Input, Physics, Enemies, Combat, HUD  
+- Integration test [`/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/test/integration/game.integration.test.ts`](file:///home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/test/integration/game.integration.test.ts) added and passes  
+- Build and unit tests verify successful compilation and 357 tests passing  
+
+Verification notes:  
+- Running `npm run dev` to get playable browser experience failed in sandbox due to EPERM listener error  
+- Playwright client test could not run due to missing package in sandbox environment  
+
+Next steps suggestion:  
+1) Run `npm run dev` locally to confirm playable browser experience  
+2) Install and use Playwright for UI testing locally if desired  
+3) Extend integration tests or add debugging hooks as needed for deeper verification
+codex
+Implemented the full integration pass.
+
+- Created Phaser entrypoint in [`src/main.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/main.ts:1) to instantiate `new Phaser.Game(gameConfig)` from `src/scenes/index.ts` (with HMR-safe cleanup).
+- Replaced `GameScene` with a systems-driven game loop in [`src/scenes/GameScene.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts:94):
+  - Beat + audio sync (`BeatManager` + `AudioManager`)
+  - Input state (`InputStateManager`)
+  - Player physics (`PhysicsEngine`)
+  - Combat resolution (`CombatEngine`)
+  - Enemy AI/ticks (`tickEnemyAI` + spawns)
+  - HUD updates from player health + beat timing
+  - Combat/event SFX mapping (wind slice, dash, parry success/fail, player hit, enemy hit/death, boss phase)
+- Added deterministic/debug hooks for browser loop checks (`window.render_game_to_text`, `window.advanceTime`) in [`src/scenes/GameScene.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts:938).
+- Added integration test in [`tests/integration/systems-integration.test.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/integration/systems-integration.test.ts:1) validating core systems instantiate and run a minimal frame without throwing.
+- Updated tracking notes in [`progress.md`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/progress.md:58).
+
+Validation:
+- `npm run build` passed.
+- `npm test` passed (`357` tests).
+- `npm test -- tests/integration/systems-integration.test.ts` passed.
+
+Environment limits hit while doing browser-smoke automation:
+- `npm run dev` cannot bind a local port in this sandbox (`listen EPERM`).
+- Playwright client script cannot run here because `playwright` is not installed.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+index 80723bb8e8f471dd22564828ce259e19126d575a..85a2f541bd22baa2203cd4b98385eeaff3b79783
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts
+@@ -759,10 +759,12 @@
+   }
+ 
+   private finalizeEnemyDefeat(enemy: EnemyBinding): void {
+-    if (!enemy.sprite.active) {
++    if (!enemy.sprite.active || enemy.sprite.getData('defeatHandled') === true) {
+       return;
+     }
+ 
++    enemy.sprite.setData('defeatHandled', true);
++
+     this.spawnManager.markEnemyDefeated(enemy.state, this.currentRoom.id);
+ 
+     if (enemy.state.enemyId === 'xochipilli') {
+
+tokens used
+230,354
+Implemented the full integration pass.
+
+- Created Phaser entrypoint in [`src/main.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/main.ts:1) to instantiate `new Phaser.Game(gameConfig)` from `src/scenes/index.ts` (with HMR-safe cleanup).
+- Replaced `GameScene` with a systems-driven game loop in [`src/scenes/GameScene.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts:94):
+  - Beat + audio sync (`BeatManager` + `AudioManager`)
+  - Input state (`InputStateManager`)
+  - Player physics (`PhysicsEngine`)
+  - Combat resolution (`CombatEngine`)
+  - Enemy AI/ticks (`tickEnemyAI` + spawns)
+  - HUD updates from player health + beat timing
+  - Combat/event SFX mapping (wind slice, dash, parry success/fail, player hit, enemy hit/death, boss phase)
+- Added deterministic/debug hooks for browser loop checks (`window.render_game_to_text`, `window.advanceTime`) in [`src/scenes/GameScene.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/scenes/GameScene.ts:938).
+- Added integration test in [`tests/integration/systems-integration.test.ts`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/integration/systems-integration.test.ts:1) validating core systems instantiate and run a minimal frame without throwing.
+- Updated tracking notes in [`progress.md`](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/progress.md:58).
+
+Validation:
+- `npm run build` passed.
+- `npm test` passed (`357` tests).
+- `npm test -- tests/integration/systems-integration.test.ts` passed.
+
+Environment limits hit while doing browser-smoke automation:
+- `npm run dev` cannot bind a local port in this sandbox (`listen EPERM`).
+- Playwright client script cannot run here because `playwright` is not installed.

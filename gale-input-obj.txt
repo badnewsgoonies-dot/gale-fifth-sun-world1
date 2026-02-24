@@ -1,0 +1,16 @@
+Objective: Implement the Input & Player State Machine for "Gale of the Fifth Sun".
+
+You own the `src/input/` directory.
+
+Core requirements:
+1. Keyboard → action mapping logic (WASD/arrows + attack/parry/dash keys).
+2. Input buffer (track last 10 frames to allow responsive comboing).
+3. Player State Machine implementing `PlayerState`. Define ALL transitions (e.g. idle -> running, falling -> wallSliding, jumping -> dashing).
+4. Ability gating logic: a dash transition is only valid if `abilities.includes('dash')`.
+5. State duration tracking: `dash` state lasts exactly `DASH_DURATION` ms, etc.
+6. Combo counter: tracks consecutive attacks, resets on miss or timeout.
+7. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+8. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+9. Write at least 25 unit tests using Vitest in `tests/input/`.
+
+Export the main input & state manager from `src/input/index.ts`.

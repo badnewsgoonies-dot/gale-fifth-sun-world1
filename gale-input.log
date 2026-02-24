@@ -1,0 +1,3902 @@
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce1-8ac2-7940-8e14-4c4126d719ad
+--------
+user
+Objective: Implement the Input & Player State Machine for "Gale of the Fifth Sun".
+
+You own the `src/input/` directory.
+
+Core requirements:
+1. Keyboard → action mapping logic (WASD/arrows + attack/parry/dash keys).
+2. Input buffer (track last 10 frames to allow responsive comboing).
+3. Player State Machine implementing `PlayerState`. Define ALL transitions (e.g. idle -> running, falling -> wallSliding, jumping -> dashing).
+4. Ability gating logic: a dash transition is only valid if `abilities.includes('dash')`.
+5. State duration tracking: `dash` state lasts exactly `DASH_DURATION` ms, etc.
+6. Combo counter: tracks consecutive attacks, resets on miss or timeout.
+7. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+8. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+9. Write at least 25 unit tests using Vitest in `tests/input/`.
+
+Export the main input & state manager from `src/input/index.ts`.
+deprecated: `collab` is deprecated. Use `[features].multi_agent` instead.
+  Enable it with `--enable multi_agent` or `[features].multi_agent` in config.toml. See https://github.com/openai/codex/blob/main/docs/config.md#feature-flags for details.
+mcp: memory starting
+mcp: shellui starting
+mcp: codex_apps starting
+mcp: codex_apps ready
+mcp: shellui ready
+mcp: memory ready
+mcp startup: ready: codex_apps, shellui, memory
+
+thinking
+**Acknowledging task and planning inspection**
+codex
+Implementing this now in `src/input/` with pure TypeScript and a full Vitest suite. First I’m going to inspect `src/shared/types.ts` and `src/shared/constants.ts` so we can align exactly with existing types, states, and timing constants before writing code.
+
+thinking
+**Inspecting project structure**
+exec
+/bin/bash -lc 'ls -la' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg --files src tests | sed -n '1,200p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+total 136
+drwxrwxr-x  7 geni geni  4096 Feb 23 18:41 .
+drwxrwxr-x  4 geni geni  4096 Feb 23 18:32 ..
+-rw-rw-r--  1 geni geni   388 Feb 23 18:33 MANIFEST.md
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:41 dist
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:32 docs
+-rw-rw-r--  1 geni geni   912 Feb 23 18:33 gale-beat-obj.txt
+-rw-rw-r--  1 geni geni  2746 Feb 23 18:42 gale-beat.log
+-rw-rw-r--  1 geni geni  1012 Feb 23 18:33 gale-combat-obj.txt
+-rw-rw-r--  1 geni geni  1806 Feb 23 18:42 gale-combat.log
+-rw-rw-r--  1 geni geni   981 Feb 23 18:33 gale-input-obj.txt
+-rw-rw-r--  1 geni geni  2096 Feb 23 18:42 gale-input.log
+-rw-rw-r--  1 geni geni   885 Feb 23 18:33 gale-physics-obj.txt
+-rw-rw-r--  1 geni geni  4558 Feb 23 18:42 gale-physics.log
+-rw-rw-r--  1 geni geni   305 Feb 23 18:34 index.html
+drwxrwxr-x 40 geni geni  4096 Feb 23 18:39 node_modules
+-rw-rw-r--  1 geni geni 48950 Feb 23 18:32 package-lock.json
+-rw-rw-r--  1 geni geni   309 Feb 23 18:32 package.json
+-rw-rw-r--  1 geni geni   448 Feb 23 18:41 run_workers.sh
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:40 src
+ succeeded in 51ms:
+src/main.ts
+src/shared/types.ts
+src/shared/constants.ts
+
+thinking
+**Reviewing shared types and constants**
+codex
+I confirmed the codebase is minimal and currently only has `src/main.ts` plus shared types/constants, so I’ll build the full `src/input/` module from scratch against those definitions. I’m opening the shared files next to lock in exact state names and timing constants.
+exec
+/bin/bash -lc "sed -n '1,240p' src/main.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,220p' src/shared/types.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,240p' src/shared/constants.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+// Entry point for Vite
+console.log('Gale of the Fifth Sun - Game started');
+ succeeded in 51ms:
+export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+
+export type TimingRating = 'perfect' | 'close' | 'miss';
+
+export interface BeatEvent {
+  beatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+  timestamp: number;
+}
+
+export interface TimingResult {
+  rating: TimingRating;
+  offsetMs: number;
+}
+
+export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+
+export interface DamageEvent {
+  source: string;
+  target: string;
+ succeeded in 51ms:
+// Physics
+export const GRAVITY = 980;
+export const PLAYER_SPEED = 300;
+export const JUMP_VELOCITY = -520;
+export const WALL_SLIDE_SPEED = 60;
+export const WALL_JUMP_X = 350;
+export const WALL_JUMP_Y = -480;
+export const DASH_SPEED = 600;
+export const DASH_DURATION = 150; // ms
+
+// Timing
+export const BEAT_BPM_DEFAULT = 120;
+export const PERFECT_WINDOW = 50;   // ms
+export const CLOSE_WINDOW = 150;    // ms
+export const HIT_MERCY_IFRAME = 200; // ms
+
+// Dash iframes by timing
+export const DASH_IFRAME_MISS = 0;
+export const DASH_IFRAME_CLOSE = 100;
+export const DASH_IFRAME_PERFECT = 250;
+
+thinking
+**Planning test setup verification**
+exec
+/bin/bash -lc 'cat package.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat tsconfig.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+{"name":"gale-fifth-sun","private":true,"version":"0.0.0","type":"module","scripts":{"dev":"vite","build":"tsc && vite build","preview":"vite preview","test":"vitest run"},"dependencies":{"phaser":"^3.90.0"},"devDependencies":{"@types/node":"^25.3.0","typescript":"^5.9.3","vite":"^7.3.1","vitest":"^4.0.18"}}
+ succeeded in 51ms:
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+
+thinking
+**Planning custom implementation without external imports**
+codex
+I’ve got the exact types/constants loaded. Next I’m checking the project objective notes (`gale-input-obj.txt` / logs) so the new API shape matches your intended integration points before I start coding.
+exec
+/bin/bash -lc "sed -n '1,260p' gale-input.log" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' gale-input-obj.txt" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+Objective: Implement the Input & Player State Machine for "Gale of the Fifth Sun".
+
+You own the `src/input/` directory.
+
+Core requirements:
+1. Keyboard → action mapping logic (WASD/arrows + attack/parry/dash keys).
+2. Input buffer (track last 10 frames to allow responsive comboing).
+3. Player State Machine implementing `PlayerState`. Define ALL transitions (e.g. idle -> running, falling -> wallSliding, jumping -> dashing).
+4. Ability gating logic: a dash transition is only valid if `abilities.includes('dash')`.
+5. State duration tracking: `dash` state lasts exactly `DASH_DURATION` ms, etc.
+6. Combo counter: tracks consecutive attacks, resets on miss or timeout.
+7. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+8. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+9. Write at least 25 unit tests using Vitest in `tests/input/`.
+
+Export the main input & state manager from `src/input/index.ts`.
+ succeeded in 51ms:
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce1-8ac2-7940-8e14-4c4126d719ad
+--------
+user
+Objective: Implement the Input & Player State Machine for "Gale of the Fifth Sun".
+
+You own the `src/input/` directory.
+
+Core requirements:
+1. Keyboard → action mapping logic (WASD/arrows + attack/parry/dash keys).
+2. Input buffer (track last 10 frames to allow responsive comboing).
+3. Player State Machine implementing `PlayerState`. Define ALL transitions (e.g. idle -> running, falling -> wallSliding, jumping -> dashing).
+
+thinking
+**Planning robust export design**
+exec
+/bin/bash -lc 'cat MANIFEST.md' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg -n \"input|state machine|PlayerState|abilities|dash\" docs src tests gale-*.txt MANIFEST.md | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+# Gale of the Fifth Sun — Build Manifest
+## Current Phase: 0
+## World: 1 — Xoxochitla
+
+### Phase 1 — Core: PENDING
+- Physics: 0 files, 0 LOC, 0 tests
+- Input: 0 files, 0 LOC, 0 tests
+- Beat: 0 files, 0 LOC, 0 tests
+- Combat: 0 files, 0 LOC, 0 tests
+- Build: PENDING
+- All tests: 0/0
+
+### Phase 2 — Content: PENDING
+
+### Phase 3 — Presentation: PENDING
+
+### Integration: PENDING
+ succeeded in 50ms:
+gale-input-obj.txt:3:You own the `src/input/` directory.
+gale-input-obj.txt:6:1. Keyboard → action mapping logic (WASD/arrows + attack/parry/dash keys).
+gale-input-obj.txt:8:3. Player State Machine implementing `PlayerState`. Define ALL transitions (e.g. idle -> running, falling -> wallSliding, jumping -> dashing).
+gale-input-obj.txt:9:4. Ability gating logic: a dash transition is only valid if `abilities.includes('dash')`.
+gale-input-obj.txt:10:5. State duration tracking: `dash` state lasts exactly `DASH_DURATION` ms, etc.
+gale-input-obj.txt:14:9. Write at least 25 unit tests using Vitest in `tests/input/`.
+gale-input-obj.txt:16:Export the main input & state manager from `src/input/index.ts`.
+gale-combat-obj.txt:7:2. Wind Slice logic: 4-hit combo tracking, directional slicing based on input.
+gale-combat-obj.txt:10:5. Iframe manager: tracks active iframes resulting from dashing or getting hit.
+src/shared/types.ts:1:export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+src/shared/types.ts:16:export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+src/shared/types.ts:60:export type AbilityId = 'windSlice' | 'dash';
+src/shared/types.ts:89:  'dash' | 'jump' | 'wallJump' | 'land' |
+
+thinking
+**Designing player state machine and input buffer**
+codex
+I have enough context to implement end-to-end now, and I’ll keep it modular so it’s easy to integrate.
+
+Plan:
+1. Create `src/input` modules for:
+- key/action mapping (WASD/arrows + attack/parry/dash)
+- fixed-size input buffer (10-frame history)
+- combo tracker with miss/timeout reset
+- player state machine with explicit transition rules for every `PlayerState`, ability gating for dash, and timed-state expiration (`DASH_DURATION` exactly)
+2. Add a main orchestrator export in `src/input/index.ts` that wires input mapping + buffer + state machine.
+3. Write a Vitest suite in `tests/input/` with 25+ tests covering mapping, buffering behavior, transition validity, ability gates, timed durations, and combo reset conditions.
+4. Run `npm test` and fix anything failing until green.
+
+
+thinking
+**Designing comprehensive input and state system**
+thinking
+**Planning input module file structure**
+codex
+I’m starting file edits now: creating `src/input/` with a keyboard mapper, 10-frame buffer, combo tracker, and a transition-driven `PlayerState` machine, then wiring them through a single manager export in `src/input/index.ts`.
+
+
+thinking
+**Designing input and state manager classes**
+thinking
+**Planning comprehensive input tests**
+exec
+/bin/bash -lc 'mkdir -p src/input tests/input' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Creating actions module**
+exec
+/bin/bash -lc "cat > src/input/actions.ts <<'EOF'
+export type InputAction =
+  | 'moveLeft'
+  | 'moveRight'
+  | 'moveUp'
+  | 'moveDown'
+  | 'jump'
+  | 'attack'
+  | 'parry'
+  | 'dash'
+  | 'heavyAttack';
+
+export interface ActionState {
+  moveLeft: boolean;
+  moveRight: boolean;
+  moveUp: boolean;
+  moveDown: boolean;
+  jump: boolean;
+  attack: boolean;
+  parry: boolean;
+  dash: boolean;
+  heavyAttack: boolean;
+}
+
+export interface KeyInput {
+  key?: string;
+  code?: string;
+}
+
+export type KeyBindings = Readonly<Record<InputAction, readonly string[]>>;
+
+const SPACE_TOKENS = new Set([' ', 'space', 'spacebar']);
+
+export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  moveLeft: ['a', 'arrowleft', 'keya'],
+  moveRight: ['d', 'arrowright', 'keyd'],
+  moveUp: ['w', 'arrowup', 'keyw'],
+  moveDown: ['s', 'arrowdown', 'keys'],
+  jump: ['w', 'arrowup', 'keyw', ' ', 'space', 'spacebar'],
+  attack: ['j', 'z', 'keyj', 'keyz'],
+  parry: ['k', 'x', 'keyk', 'keyx'],
+  dash: ['l', 'c', 'shift', 'shiftleft', 'shiftright', 'keyl', 'keyc'],
+  heavyAttack: ['i', 'u', 'keyi', 'keyu'],
+};
+
+const ACTION_ORDER: readonly InputAction[] = [
+  'moveLeft',
+  'moveRight',
+  'moveUp',
+  'moveDown',
+  'jump',
+  'attack',
+  'parry',
+  'dash',
+  'heavyAttack',
+];
+
+export function createEmptyActionState(): ActionState {
+  return {
+    moveLeft: false,
+    moveRight: false,
+    moveUp: false,
+    moveDown: false,
+    jump: false,
+    attack: false,
+    parry: false,
+    dash: false,
+    heavyAttack: false,
+  };
+}
+
+export function cloneActionState(state: ActionState): ActionState {
+  return { ...state };
+}
+
+export function getJustPressedActions(previous: ActionState, current: ActionState): ActionState {
+  return {
+    moveLeft: current.moveLeft && "'!previous.moveLeft,
+    moveRight: current.moveRight && !previous.moveRight,
+    moveUp: current.moveUp && !previous.moveUp,
+    moveDown: current.moveDown && !previous.moveDown,
+    jump: current.jump && !previous.jump,
+    attack: current.attack && !previous.attack,
+    parry: current.parry && !previous.parry,
+    dash: current.dash && !previous.dash,
+    heavyAttack: current.heavyAttack && !previous.heavyAttack,
+  };
+}
+
+export function normalizeKeyToken(token: string): string {
+  const normalized = token.trim().toLowerCase();
+  if (SPACE_TOKENS.has(normalized)) {
+    return '"'space';
+  }
+  return normalized;
+}
+
+function normalizeKeyBindings(bindings: Partial<KeyBindings>): KeyBindings {
+  const merged: Record<InputAction, readonly string[]> = {
+    ...DEFAULT_KEY_BINDINGS,
+    ...bindings,
+  };
+
+  const normalized = {} as Record<InputAction, readonly string[]>;
+  for (const action of ACTION_ORDER) {
+    normalized[action] = merged[action].map(normalizeKeyToken);
+  }
+
+  return normalized;
+}
+
+function normalizeInput(input: string | KeyInput): string[] {
+  if (typeof input === 'string') {
+    return [normalizeKeyToken(input)];
+  }
+
+  const tokens: string[] = [];
+  if (input.key "'!== undefined && input.key.length > 0) {
+    tokens.push(normalizeKeyToken(input.key));
+  }
+  if (input.code !== undefined && input.code.length > 0) {
+    tokens.push(normalizeKeyToken(input.code));
+  }
+
+  return tokens;
+}
+
+export class KeyboardInputMapper {
+  private readonly bindings: KeyBindings;
+  private readonly pressedTokens = new Set<string>();
+
+  constructor(bindings: Partial<KeyBindings> = {}) {
+    this.bindings = normalizeKeyBindings(bindings);
+  }
+
+  public setKeyState(input: string | KeyInput, pressed: boolean): void {
+    const tokens = normalizeInput(input);
+    for (const token of tokens) {
+      if (pressed) {
+        this.pressedTokens.add(token);
+      } else {
+        this.pressedTokens.delete(token);
+      }
+    }
+  }
+
+  public applyKeyboardEvent(event: KeyInput & { type: '"'keydown' | 'keyup' }): void {
+    this.setKeyState(event, event.type === 'keydown');
+  }
+
+  public getActionState(): ActionState {
+    const next = createEmptyActionState();
+
+    for (const action of ACTION_ORDER) {
+      const keys = this.bindings[action];
+      next[action] = keys.some((token) => this.pressedTokens.has(token));
+    }
+
+    return next;
+  }
+
+  public clear(): void {
+    this.pressedTokens.clear();
+  }
+}
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Verifying type safety with readonly arrays**
+exec
+/bin/bash -lc "cat > src/input/buffer.ts <<'EOF'
+import type { ActionState, InputAction } from './actions';
+import { cloneActionState } from './actions';
+
+export interface BufferedInputFrame {
+  frame: number;
+  timestamp: number;
+  actions: ActionState;
+  justPressed: ActionState;
+}
+
+export interface BufferedFrameQuery {
+  afterFrame?: number;
+  beforeOrAtFrame?: number;
+  withinFrames?: number;
+}
+
+function cloneFrame(frame: BufferedInputFrame): BufferedInputFrame {
+  return {
+    frame: frame.frame,
+    timestamp: frame.timestamp,
+    actions: cloneActionState(frame.actions),
+    justPressed: cloneActionState(frame.justPressed),
+  };
+}
+
+export class InputBuffer {
+  private readonly frames: BufferedInputFrame[] = [];
+
+  constructor(private readonly maxFrames: number = 10) {}
+
+  public pushFrame(frame: BufferedInputFrame): void {
+    this.frames.push(cloneFrame(frame));
+
+    if (this.frames.length > this.maxFrames) {
+      const overflow = this.frames.length - this.maxFrames;
+      this.frames.splice(0, overflow);
+    }
+  }
+
+  public clear(): void {
+    this.frames.length = 0;
+  }
+
+  public getFrames(): BufferedInputFrame[] {
+    return this.frames.map(cloneFrame);
+  }
+
+  public getLatestFrame(): BufferedInputFrame | undefined {
+    const latest = this.frames.at(-1);
+    return latest === undefined ? undefined : cloneFrame(latest);
+  }
+
+  public wasActionPressed(action: InputAction, withinFrames: number = this.maxFrames): boolean {
+    const floorFrame = this.getRecentFloorFrame(withinFrames);
+
+    for (let index = this.frames.length - 1; index >= 0; index -= 1) {
+      const frame = this.frames[index];
+      if (frame.frame < floorFrame) {
+        return false;
+      }
+      if (frame.actions[action]) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+    const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
+    const withinFrames = query.withinFrames ?? this.maxFrames;
+    const floorFrame = beforeOrAtFrame - withinFrames + 1;
+
+    for (let index = this.frames.length - 1; index >= 0; index -= 1) {
+      const frame = this.frames[index];
+      if (frame.frame > beforeOrAtFrame) {
+        continue;
+      }
+      if (frame.frame < floorFrame) {
+        return null;
+      }
+      if (frame.frame <= afterFrame) {
+        continue;
+      }
+      if (frame.justPressed[action]) {
+        return frame.frame;
+      }
+    }
+
+    return null;
+  }
+
+  private getRecentFloorFrame(withinFrames: number): number {
+    const latest = this.frames.at(-1);
+    if (latest === undefined) {
+      return Number.POSITIVE_INFINITY;
+    }
+
+    return latest.frame - withinFrames + 1;
+  }
+}
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Starting combo.ts review**
+exec
+/bin/bash -lc "cat > src/input/combo.ts <<'EOF'
+import type { ComboState } from '../shared/types';
+
+export const COMBO_MAX_HITS = 4;
+export const DEFAULT_COMBO_TIMEOUT_MS = 900;
+
+export class ComboCounter {
+  private hitCount = 0;
+  private allOnBeat = true;
+  private lastHitAt: number | null = null;
+
+  constructor(
+    private readonly timeoutMs: number = DEFAULT_COMBO_TIMEOUT_MS,
+    private readonly maxHits: number = COMBO_MAX_HITS,
+  ) {}
+
+  public update(now: number): ComboState {
+    this.applyTimeout(now);
+    return this.getState();
+  }
+
+  public registerHit(now: number, onBeat: boolean): ComboState {
+    this.applyTimeout(now);
+
+    this.hitCount = Math.min(this.hitCount + 1, this.maxHits);
+    this.lastHitAt = now;
+
+    if (this.hitCount === 1) {
+      this.allOnBeat = onBeat;
+    } else {
+      this.allOnBeat = this.allOnBeat && onBeat;
+    }
+
+    return this.getState();
+  }
+
+  public registerMiss(): ComboState {
+    this.reset();
+    return this.getState();
+  }
+
+  public reset(): void {
+    this.hitCount = 0;
+    this.allOnBeat = true;
+    this.lastHitAt = null;
+  }
+
+  public getState(): ComboState {
+    return {
+      hitCount: this.hitCount,
+      allOnBeat: this.allOnBeat,
+    };
+  }
+
+  private applyTimeout(now: number): void {
+    if (this.lastHitAt === null) {
+      return;
+    }
+
+    if (now - this.lastHitAt >= this.timeoutMs) {
+      this.reset();
+    }
+  }
+}
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Designing comprehensive player state machine**
+exec
+/bin/bash -lc "cat > src/input/stateMachine.ts <<'EOF'
+import { DASH_DURATION, HIT_MERCY_IFRAME, PARRY_WINDOW } from '../shared/constants';
+import type { AbilityId, PlayerState } from '../shared/types';
+import type { ActionState, InputAction } from './actions';
+import type { InputBuffer } from './buffer';
+
+const INPUT_BUFFER_WINDOW_FRAMES = 10;
+const ATTACK_SEQUENCE: readonly PlayerState[] = ['attacking1', 'attacking2', 'attacking3', 'attacking4'];
+
+export interface PlayerStateMachineUpdate {
+  now: number;
+  frame: number;
+  actions: ActionState;
+  inputBuffer: InputBuffer;
+  abilities: readonly AbilityId[];
+  grounded: boolean;
+  touchingWall: boolean;
+  verticalVelocity: number;
+  tookHit?: boolean;
+  dead?: boolean;
+}
+
+export const DEFAULT_STATE_DURATIONS: Readonly<Partial<Record<PlayerState, number>>> = {
+  dashing: DASH_DURATION,
+  attacking1: 120,
+  attacking2: 120,
+  attacking3: 120,
+  attacking4: 140,
+  parrying: PARRY_WINDOW,
+  hurt: HIT_MERCY_IFRAME,
+};
+
+export const PLAYER_STATE_TRANSITIONS: Readonly<Record<PlayerState, readonly PlayerState[]>> = {
+  idle: ['running', 'jumping', 'falling', 'crouching', 'attacking1', 'heavyCharging', 'parrying', 'dashing', 'hurt', 'dead'],
+  running: ['idle', 'jumping', 'falling', 'crouching', 'attacking1', 'heavyCharging', 'parrying', 'dashing', 'hurt', 'dead'],
+  jumping: ['falling', 'wallSliding', 'dashing', 'attacking1', 'parrying', 'hurt', 'dead'],
+  falling: ['idle', 'running', 'crouching', 'wallSliding', 'dashing', 'attacking1', 'parrying', 'hurt', 'dead'],
+  wallSliding: ['wallJumping', 'falling', 'idle', 'running', 'crouching', 'dashing', 'attacking1', 'parrying', 'hurt', 'dead'],
+  wallJumping: ['jumping', 'falling', 'wallSliding', 'dashing', 'attacking1', 'parrying', 'hurt', 'dead'],
+  dashing: ['idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'hurt', 'dead'],
+  crouching: ['idle', 'running', 'jumping', 'falling', 'attacking1', 'heavyCharging', 'parrying', 'dashing', 'hurt', 'dead'],
+  attacking1: ['attacking2', 'idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'hurt', 'dead'],
+  attacking2: ['attacking3', 'idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'hurt', 'dead'],
+  attacking3: ['attacking4', 'idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'hurt', 'dead'],
+  attacking4: ['idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'hurt', 'dead'],
+  heavyCharging: ['attacking1', 'idle', 'running', 'jumping', 'falling', 'crouching', 'hurt', 'dead'],
+  parrying: ['idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'hurt', 'dead'],
+  hurt: ['idle', 'running', 'jumping', 'falling', 'wallSliding', 'crouching', 'dead'],
+  dead: ['dead'],
+};
+
+export function isAttackState(state: PlayerState): boolean {
+  return ATTACK_SEQUENCE.includes(state);
+}
+
+function getNextAttackState(state: PlayerState): PlayerState | null {
+  const index = ATTACK_SEQUENCE.indexOf(state);
+  if (index < 0 || index === ATTACK_SEQUENCE.length - 1) {
+    return null;
+  }
+
+  return ATTACK_SEQUENCE[index + 1];
+}
+
+export class PlayerStateMachine {
+  private state: PlayerState;
+  private stateEnteredAt: number;
+  private stateEnteredFrame: number;
+  private readonly durations: Partial<Record<PlayerState, number>>;
+  private readonly lastConsumedPressFrame: Partial<Record<InputAction, number>> = {};
+
+  constructor(
+    initialState: PlayerState = 'idle',
+    initialTimestamp: number = 0,
+    initialFrame: number = 0,
+    durations: Partial<Record<PlayerState, number>> = {},
+  ) {
+    this.state = initialState;
+    this.stateEnteredAt = initialTimestamp;
+    this.stateEnteredFrame = initialFrame;
+    this.durations = { ...DEFAULT_STATE_DURATIONS, ...durations };
+  }
+
+  public getState(): PlayerState {
+    return this.state;
+  }
+
+  public getStateEnteredAt(): number {
+    return this.stateEnteredAt;
+  }
+
+  public getStateEnteredFrame(): number {
+    return this.stateEnteredFrame;
+  }
+
+  public getStateElapsedMs(now: number): number {
+    return now - this.stateEnteredAt;
+  }
+
+  public getStateDuration(state: PlayerState = this.state): number | null {
+    const duration = this.durations[state];
+    return duration === undefined ? null : duration;
+  }
+
+  public canTransition(nextState: PlayerState, input: PlayerStateMachineUpdate): boolean {
+    if (nextState === this.state) {
+      return true;
+    }
+
+    if (this.state === 'dead') {
+      return nextState === 'dead';
+    }
+
+    if (this.isStateLocked(input.now) && nextState "'!== '"'dead') {
+      return false;
+    }
+
+    const allowed = PLAYER_STATE_TRANSITIONS[this.state];
+    if ("'!allowed.includes(nextState)) {
+      return false;
+    }
+
+    if (nextState === '"'dashing' && "'!input.abilities.includes('"'dash')) {
+      return false;
+    }
+
+    return true;
+  }
+
+  public forceState(state: PlayerState, now: number, frame: number): void {
+    this.enterState(state, now, frame);
+  }
+
+  public reset(now: number = 0, frame: number = 0): void {
+    this.enterState('idle', now, frame);
+    for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+      delete this.lastConsumedPressFrame[key];
+    }
+  }
+
+  public update(input: PlayerStateMachineUpdate): PlayerState {
+    if (this.state === 'dead') {
+      return this.state;
+    }
+
+    if (input.dead) {
+      this.enterState('dead', input.now, input.frame);
+      return this.state;
+    }
+
+    if (this.isStateLocked(input.now)) {
+      return this.state;
+    }
+
+    if (input.tookHit && this.tryTransition('hurt', input)) {
+      return this.state;
+    }
+
+    if (isAttackState(this.state)) {
+      const nextAttackState = getNextAttackState(this.state);
+      if (nextAttackState "'!== null) {
+        const chained = this.tryBufferedTransition('"'attack', nextAttackState, input, this.stateEnteredFrame);
+        if (chained) {
+          return this.state;
+        }
+      }
+
+      this.transitionToMovementState(input);
+      return this.state;
+    }
+
+    if (this.state === 'dashing' || this.state === 'parrying' || this.state === 'hurt') {
+      this.transitionToMovementState(input);
+      return this.state;
+    }
+
+    if (this.state === 'heavyCharging') {
+      if (input.actions.heavyAttack) {
+        return this.state;
+      }
+
+      if (this.tryTransition('attacking1', input)) {
+        return this.state;
+      }
+
+      this.transitionToMovementState(input);
+      return this.state;
+    }
+
+    if (this.tryBufferedTransition('dash', 'dashing', input, this.stateEnteredFrame)) {
+      return this.state;
+    }
+
+    if (this.tryBufferedTransition('parry', 'parrying', input, this.stateEnteredFrame)) {
+      return this.state;
+    }
+
+    if (this.tryBufferedTransition('attack', 'attacking1', input, this.stateEnteredFrame)) {
+      return this.state;
+    }
+
+    if (input.actions.heavyAttack && this.tryTransition('heavyCharging', input)) {
+      return this.state;
+    }
+
+    if (this.state === 'wallSliding' && this.tryBufferedTransition('jump', 'wallJumping', input, this.stateEnteredFrame)) {
+      return this.state;
+    }
+
+    if (input.grounded && this.tryBufferedTransition('jump', 'jumping', input, this.stateEnteredFrame)) {
+      return this.state;
+    }
+
+    this.transitionToMovementState(input);
+    return this.state;
+  }
+
+  private transitionToMovementState(input: PlayerStateMachineUpdate): void {
+    const movementState = this.resolveMovementState(input);
+    this.tryTransition(movementState, input);
+  }
+
+  private resolveMovementState(input: PlayerStateMachineUpdate): PlayerState {
+    if ("'!input.grounded) {
+      if (input.touchingWall && input.verticalVelocity > 0) {
+        return '"'wallSliding';
+      }
+
+      if (input.verticalVelocity < 0) {
+        return 'jumping';
+      }
+
+      return 'falling';
+    }
+
+    if (input.actions.moveDown) {
+      return 'crouching';
+    }
+
+    const movingHorizontally = input.actions.moveLeft "'!== input.actions.moveRight;
+    return movingHorizontally ? '"'running' : 'idle';
+  }
+
+  private tryTransition(nextState: PlayerState, input: PlayerStateMachineUpdate): boolean {
+    if (nextState === this.state) {
+      return true;
+    }
+
+    if ("'!this.canTransition(nextState, input)) {
+      return false;
+    }
+
+    this.enterState(nextState, input.now, input.frame);
+    return true;
+  }
+
+  private tryBufferedTransition(
+    action: InputAction,
+    nextState: PlayerState,
+    input: PlayerStateMachineUpdate,
+    afterFrame: number,
+  ): boolean {
+    const pressFrame = this.findBufferedPressFrame(action, input, afterFrame);
+    if (pressFrame === null) {
+      return false;
+    }
+
+    if (!this.canTransition(nextState, input)) {
+      return false;
+    }
+
+    this.lastConsumedPressFrame[action] = pressFrame;
+    this.enterState(nextState, input.now, input.frame);
+    return true;
+  }
+
+  private findBufferedPressFrame(
+    action: InputAction,
+    input: PlayerStateMachineUpdate,
+    afterFrame: number,
+  ): number | null {
+    const lastConsumed = this.lastConsumedPressFrame[action] ?? Number.NEGATIVE_INFINITY;
+    const threshold = Math.max(afterFrame, lastConsumed);
+
+    return input.inputBuffer.getMostRecentJustPressedFrame(action, {
+      afterFrame: threshold,
+      beforeOrAtFrame: input.frame,
+      withinFrames: INPUT_BUFFER_WINDOW_FRAMES,
+    });
+  }
+
+  private isStateLocked(now: number): boolean {
+    const duration = this.durations[this.state];
+    if (duration === undefined) {
+      return false;
+    }
+
+    return now - this.stateEnteredAt < duration;
+  }
+
+  private enterState(nextState: PlayerState, now: number, frame: number): void {
+    this.state = nextState;
+    this.stateEnteredAt = now;
+    this.stateEnteredFrame = frame;
+  }
+}
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Designing input state manager update**
+exec
+/bin/bash -lc "cat > src/input/index.ts <<'EOF'
+import type { AbilityId, ComboState, PlayerState } from '../shared/types';
+import {
+  cloneActionState,
+  createEmptyActionState,
+  getJustPressedActions,
+  KeyboardInputMapper,
+  type ActionState,
+  type KeyBindings,
+  type KeyInput,
+} from './actions';
+import { InputBuffer, type BufferedInputFrame } from './buffer';
+import { ComboCounter, DEFAULT_COMBO_TIMEOUT_MS } from './combo';
+import { DEFAULT_STATE_DURATIONS, PlayerStateMachine } from './stateMachine';
+
+export * from './actions';
+export * from './buffer';
+export * from './combo';
+export * from './stateMachine';
+
+export type AttackOutcome = 'hit' | 'miss';
+
+export interface InputStateManagerConfig {
+  inputBufferFrames?: number;
+  comboTimeoutMs?: number;
+  keyBindings?: Partial<KeyBindings>;
+  initialState?: PlayerState;
+  stateDurations?: Partial<Record<PlayerState, number>>;
+}
+
+export interface InputStateUpdate {
+  now: number;
+  grounded: boolean;
+  touchingWall: boolean;
+  verticalVelocity: number;
+  abilities?: readonly AbilityId[];
+  tookHit?: boolean;
+  dead?: boolean;
+  attackOutcome?: AttackOutcome;
+  attackOnBeat?: boolean;
+}
+
+export interface InputStateSnapshot {
+  frame: number;
+  state: PlayerState;
+  stateElapsedMs: number;
+  actions: ActionState;
+  justPressed: ActionState;
+  combo: ComboState;
+  bufferedFrames: BufferedInputFrame[];
+}
+
+export class InputStateManager {
+  public readonly keyboard: KeyboardInputMapper;
+  public readonly buffer: InputBuffer;
+  public readonly combo: ComboCounter;
+  public readonly stateMachine: PlayerStateMachine;
+
+  private frame = 0;
+  private previousActions = createEmptyActionState();
+
+  constructor(config: InputStateManagerConfig = {}) {
+    this.keyboard = new KeyboardInputMapper(config.keyBindings);
+    this.buffer = new InputBuffer(config.inputBufferFrames ?? 10);
+    this.combo = new ComboCounter(config.comboTimeoutMs ?? DEFAULT_COMBO_TIMEOUT_MS);
+    this.stateMachine = new PlayerStateMachine(
+      config.initialState ?? 'idle',
+      0,
+      0,
+      config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+    );
+  }
+
+  public setKeyState(input: string | KeyInput, pressed: boolean): void {
+    this.keyboard.setKeyState(input, pressed);
+  }
+
+  public applyKeyboardEvent(event: KeyInput & { type: 'keydown' | 'keyup' }): void {
+    this.keyboard.applyKeyboardEvent(event);
+  }
+
+  public reportAttackResult(outcome: AttackOutcome, now: number, onBeat: boolean = false): ComboState {
+    if (outcome === 'hit') {
+      return this.combo.registerHit(now, onBeat);
+    }
+
+    return this.combo.registerMiss();
+  }
+
+  public update(input: InputStateUpdate): InputStateSnapshot {
+    const actions = this.keyboard.getActionState();
+    const justPressed = getJustPressedActions(this.previousActions, actions);
+
+    this.buffer.pushFrame({
+      frame: this.frame,
+      timestamp: input.now,
+      actions,
+      justPressed,
+    });
+
+    const state = this.stateMachine.update({
+      now: input.now,
+      frame: this.frame,
+      actions,
+      inputBuffer: this.buffer,
+      abilities: input.abilities ?? [],
+      grounded: input.grounded,
+      touchingWall: input.touchingWall,
+      verticalVelocity: input.verticalVelocity,
+      tookHit: input.tookHit,
+      dead: input.dead,
+    });
+
+    this.combo.update(input.now);
+    if (input.attackOutcome "'!== undefined) {
+      this.reportAttackResult(input.attackOutcome, input.now, input.attackOnBeat ?? false);
+    }
+
+    const snapshot: InputStateSnapshot = {
+      frame: this.frame,
+      state,
+      stateElapsedMs: this.stateMachine.getStateElapsedMs(input.now),
+      actions: cloneActionState(actions),
+      justPressed: cloneActionState(justPressed),
+      combo: this.combo.getState(),
+      bufferedFrames: this.buffer.getFrames(),
+    };
+
+    this.previousActions = cloneActionState(actions);
+    this.frame += 1;
+
+    return snapshot;
+  }
+
+  public getCurrentState(): PlayerState {
+    return this.stateMachine.getState();
+  }
+
+  public getComboState(): ComboState {
+    return this.combo.getState();
+  }
+
+  public clearInputs(): void {
+    this.keyboard.clear();
+  }
+
+  public reset(now: number = 0): void {
+    this.frame = 0;
+    this.previousActions = createEmptyActionState();
+    this.keyboard.clear();
+    this.buffer.clear();
+    this.combo.reset();
+    this.stateMachine.reset(now, 0);
+  }
+}
+
+export default InputStateManager;
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Designing detailed input mapper tests**
+exec
+/bin/bash -lc "cat > tests/input/actions.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+import {
+  KeyboardInputMapper,
+  createEmptyActionState,
+  getJustPressedActions,
+  normalizeKeyToken,
+} from '../../src/input/index';
+
+describe('KeyboardInputMapper', () => {
+  it('maps WASD keys to directional actions', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState('a', true);
+    mapper.setKeyState('d', true);
+    mapper.setKeyState('w', true);
+    mapper.setKeyState('s', true);
+
+    const state = mapper.getActionState();
+    expect(state.moveLeft).toBe(true);
+    expect(state.moveRight).toBe(true);
+    expect(state.moveUp).toBe(true);
+    expect(state.moveDown).toBe(true);
+  });
+
+  it('maps arrow keys to directional actions', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState({ key: 'ArrowLeft' }, true);
+    mapper.setKeyState({ key: 'ArrowRight' }, true);
+    mapper.setKeyState({ key: 'ArrowUp' }, true);
+    mapper.setKeyState({ key: 'ArrowDown' }, true);
+
+    const state = mapper.getActionState();
+    expect(state.moveLeft).toBe(true);
+    expect(state.moveRight).toBe(true);
+    expect(state.moveUp).toBe(true);
+    expect(state.moveDown).toBe(true);
+  });
+
+  it('maps jump on W and space keys', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState('w', true);
+    expect(mapper.getActionState().jump).toBe(true);
+
+    mapper.clear();
+    mapper.setKeyState(' ', true);
+    expect(mapper.getActionState().jump).toBe(true);
+  });
+
+  it('maps attack keys including key code aliases', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState('j', true);
+    expect(mapper.getActionState().attack).toBe(true);
+
+    mapper.clear();
+    mapper.setKeyState({ code: 'KeyZ' }, true);
+    expect(mapper.getActionState().attack).toBe(true);
+  });
+
+  it('maps parry keys', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState('k', true);
+    expect(mapper.getActionState().parry).toBe(true);
+
+    mapper.clear();
+    mapper.setKeyState({ key: 'x' }, true);
+    expect(mapper.getActionState().parry).toBe(true);
+  });
+
+  it('maps dash keys including shift', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState('l', true);
+    expect(mapper.getActionState().dash).toBe(true);
+
+    mapper.clear();
+    mapper.setKeyState({ code: 'ShiftLeft' }, true);
+    expect(mapper.getActionState().dash).toBe(true);
+  });
+
+  it('supports keyup via applyKeyboardEvent', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.applyKeyboardEvent({ key: 'a', type: 'keydown' });
+    expect(mapper.getActionState().moveLeft).toBe(true);
+
+    mapper.applyKeyboardEvent({ key: 'a', type: 'keyup' });
+    expect(mapper.getActionState().moveLeft).toBe(false);
+  });
+
+  it('calculates just-pressed actions from snapshots', () => {
+    const previous = createEmptyActionState();
+    const current = createEmptyActionState();
+    current.attack = true;
+    current.moveLeft = true;
+
+    const justPressed = getJustPressedActions(previous, current);
+    expect(justPressed.attack).toBe(true);
+    expect(justPressed.moveLeft).toBe(true);
+    expect(justPressed.moveRight).toBe(false);
+  });
+
+  it('normalizes space token variants to space', () => {
+    expect(normalizeKeyToken(' ')).toBe('space');
+    expect(normalizeKeyToken('Space')).toBe('space');
+    expect(normalizeKeyToken('Spacebar')).toBe('space');
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Creating buffer test helpers**
+exec
+/bin/bash -lc "cat > tests/input/buffer.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+import { InputBuffer, createEmptyActionState } from '../../src/input/index';
+
+function makeFrame(frame: number) {
+  const actions = createEmptyActionState();
+  const justPressed = createEmptyActionState();
+
+  if (frame % 2 === 0) {
+    actions.attack = true;
+  }
+
+  if (frame % 3 === 0) {
+    justPressed.attack = true;
+  }
+
+  return {
+    frame,
+    timestamp: frame * 16,
+    actions,
+    justPressed,
+  };
+}
+
+describe('InputBuffer', () => {
+  it('stores only the last 10 frames by default', () => {
+    const buffer = new InputBuffer();
+
+    for (let frame = 0; frame < 15; frame += 1) {
+      buffer.pushFrame(makeFrame(frame));
+    }
+
+    const frames = buffer.getFrames();
+    expect(frames).toHaveLength(10);
+    expect(frames[0].frame).toBe(5);
+    expect(frames.at(-1)?.frame).toBe(14);
+  });
+
+  it('returns the latest frame snapshot', () => {
+    const buffer = new InputBuffer();
+    buffer.pushFrame(makeFrame(1));
+    buffer.pushFrame(makeFrame(2));
+
+    const latest = buffer.getLatestFrame();
+    expect(latest?.frame).toBe(2);
+  });
+
+  it('detects held actions in recent frames', () => {
+    const buffer = new InputBuffer();
+
+    buffer.pushFrame(makeFrame(1));
+    buffer.pushFrame(makeFrame(2));
+
+    expect(buffer.wasActionPressed('attack')).toBe(true);
+  });
+
+  it('limits held-action lookup by withinFrames', () => {
+    const buffer = new InputBuffer();
+
+    for (let frame = 0; frame < 10; frame += 1) {
+      const data = makeFrame(frame);
+      data.actions.attack = frame === 0;
+      buffer.pushFrame(data);
+    }
+
+    expect(buffer.wasActionPressed('attack', 3)).toBe(false);
+    expect(buffer.wasActionPressed('attack', 10)).toBe(true);
+  });
+
+  it('finds most recent just-pressed frame with query bounds', () => {
+    const buffer = new InputBuffer();
+
+    for (let frame = 0; frame < 10; frame += 1) {
+      const data = makeFrame(frame);
+      data.justPressed.attack = frame === 4 || frame === 8;
+      buffer.pushFrame(data);
+    }
+
+    expect(buffer.getMostRecentJustPressedFrame('attack')).toBe(8);
+    expect(buffer.getMostRecentJustPressedFrame('attack', { afterFrame: 8 })).toBe(null);
+    expect(buffer.getMostRecentJustPressedFrame('attack', { afterFrame: 4 })).toBe(8);
+    expect(buffer.getMostRecentJustPressedFrame('attack', { beforeOrAtFrame: 7 })).toBe(4);
+  });
+
+  it('returns cloned frame data to avoid outside mutation', () => {
+    const buffer = new InputBuffer();
+    buffer.pushFrame(makeFrame(1));
+
+    const frames = buffer.getFrames();
+    frames[0].actions.attack = false;
+
+    const stored = buffer.getFrames();
+    expect(stored[0].actions.attack).toBe(true);
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Planning combo test cases**
+exec
+/bin/bash -lc "cat > tests/input/combo.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+import { COMBO_MAX_HITS, ComboCounter } from '../../src/input/index';
+
+describe('ComboCounter', () => {
+  it('starts at zero hits', () => {
+    const combo = new ComboCounter();
+    expect(combo.getState()).toEqual({ hitCount: 0, allOnBeat: true });
+  });
+
+  it('increments on hit and tracks on-beat streak', () => {
+    const combo = new ComboCounter();
+
+    combo.registerHit(0, true);
+    combo.registerHit(100, true);
+
+    expect(combo.getState()).toEqual({ hitCount: 2, allOnBeat: true });
+  });
+
+  it('marks allOnBeat false after any off-beat hit', () => {
+    const combo = new ComboCounter();
+
+    combo.registerHit(0, true);
+    combo.registerHit(100, false);
+
+    expect(combo.getState()).toEqual({ hitCount: 2, allOnBeat: false });
+  });
+
+  it('resets on miss', () => {
+    const combo = new ComboCounter();
+
+    combo.registerHit(0, true);
+    combo.registerMiss();
+
+    expect(combo.getState()).toEqual({ hitCount: 0, allOnBeat: true });
+  });
+
+  it('resets on timeout', () => {
+    const combo = new ComboCounter(200);
+
+    combo.registerHit(0, true);
+    combo.update(200);
+
+    expect(combo.getState()).toEqual({ hitCount: 0, allOnBeat: true });
+  });
+
+  it('caps hit count at max combo size', () => {
+    const combo = new ComboCounter(1000, COMBO_MAX_HITS);
+
+    for (let i = 0; i < 10; i += 1) {
+      combo.registerHit(i * 10, true);
+    }
+
+    expect(combo.getState().hitCount).toBe(COMBO_MAX_HITS);
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Designing comprehensive state machine tests**
+codex
+I’m now writing the transition and integration tests, with explicit timing assertions for `DASH_DURATION`/`PARRY_WINDOW` and buffer-driven combo chaining so we can verify both correctness and responsiveness.
+exec
+/bin/bash -lc "cat > tests/input/stateMachine.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+import { DASH_DURATION, HIT_MERCY_IFRAME, PARRY_WINDOW } from '../../src/shared/constants';
+import {
+  InputBuffer,
+  InputStateManager,
+  PLAYER_STATE_TRANSITIONS,
+  PlayerStateMachine,
+  createEmptyActionState,
+  type PlayerStateMachineUpdate,
+} from '../../src/input/index';
+import type { PlayerState } from '../../src/shared/types';
+
+const ALL_STATES: readonly PlayerState[] = [
+  'idle',
+  'running',
+  'jumping',
+  'falling',
+  'wallSliding',
+  'wallJumping',
+  'dashing',
+  'crouching',
+  'attacking1',
+  'attacking2',
+  'attacking3',
+  'attacking4',
+  'heavyCharging',
+  'parrying',
+  'hurt',
+  'dead',
+];
+
+function makeActions(overrides: Partial<ReturnType<typeof createEmptyActionState>> = {}) {
+  const actions = createEmptyActionState();
+  Object.assign(actions, overrides);
+  return actions;
+}
+
+function pushFrame(
+  buffer: InputBuffer,
+  frame: number,
+  actionOverrides: Partial<ReturnType<typeof createEmptyActionState>> = {},
+  justPressedOverrides: Partial<ReturnType<typeof createEmptyActionState>> = {},
+): void {
+  buffer.pushFrame({
+    frame,
+    timestamp: frame * 16,
+    actions: makeActions(actionOverrides),
+    justPressed: makeActions(justPressedOverrides),
+  });
+}
+
+function baseUpdate(
+  buffer: InputBuffer,
+  frame: number,
+  now: number,
+  overrides: Partial<PlayerStateMachineUpdate> = {},
+): PlayerStateMachineUpdate {
+  return {
+    now,
+    frame,
+    actions: makeActions(),
+    inputBuffer: buffer,
+    abilities: [],
+    grounded: true,
+    touchingWall: false,
+    verticalVelocity: 0,
+    ...overrides,
+  };
+}
+
+describe('PlayerStateMachine', () => {
+  it('defines transition rules for every player state', () => {
+    expect(Object.keys(PLAYER_STATE_TRANSITIONS).sort()).toEqual([...ALL_STATES].sort());
+  });
+
+  it('transitions idle -> running from horizontal input', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0, { moveRight: true });
+    machine.update(baseUpdate(buffer, 0, 0, { actions: makeActions({ moveRight: true }) }));
+
+    expect(machine.getState()).toBe('running');
+  });
+
+  it('transitions running -> idle when horizontal input stops', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('running');
+
+    pushFrame(buffer, 0);
+    machine.update(baseUpdate(buffer, 0, 0));
+
+    expect(machine.getState()).toBe('idle');
+  });
+
+  it('transitions idle -> jumping using buffered jump input', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0, { jump: true }, { jump: true });
+    machine.update(baseUpdate(buffer, 0, 0, { actions: makeActions({ jump: true }), grounded: true }));
+
+    expect(machine.getState()).toBe('jumping');
+  });
+
+  it('transitions jumping -> falling once upward velocity is gone', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('jumping');
+
+    pushFrame(buffer, 1);
+    machine.update(baseUpdate(buffer, 1, 16, { grounded: false, verticalVelocity: 20 }));
+
+    expect(machine.getState()).toBe('falling');
+  });
+
+  it('transitions falling -> wallSliding when touching a wall', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('falling');
+
+    pushFrame(buffer, 1);
+    machine.update(
+      baseUpdate(buffer, 1, 16, {
+        grounded: false,
+        touchingWall: true,
+        verticalVelocity: 120,
+      }),
+    );
+
+    expect(machine.getState()).toBe('wallSliding');
+  });
+
+  it('transitions wallSliding -> wallJumping on jump input', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('wallSliding');
+
+    pushFrame(buffer, 1, { jump: true }, { jump: true });
+    machine.update(
+      baseUpdate(buffer, 1, 16, {
+        grounded: false,
+        touchingWall: true,
+        verticalVelocity: 120,
+        actions: makeActions({ jump: true }),
+      }),
+    );
+
+    expect(machine.getState()).toBe('wallJumping');
+  });
+
+  it('allows jumping -> dashing when dash ability is unlocked', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('jumping');
+
+    pushFrame(buffer, 1, { dash: true }, { dash: true });
+    machine.update(
+      baseUpdate(buffer, 1, 16, {
+        grounded: false,
+        verticalVelocity: -100,
+        actions: makeActions({ dash: true }),
+        abilities: ['dash'],
+      }),
+    );
+
+    expect(machine.getState()).toBe('dashing');
+  });
+
+  it('blocks dashing when dash ability is missing', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('jumping');
+
+    pushFrame(buffer, 1, { dash: true }, { dash: true });
+    machine.update(
+      baseUpdate(buffer, 1, 16, {
+        grounded: false,
+        verticalVelocity: -100,
+        actions: makeActions({ dash: true }),
+        abilities: [],
+      }),
+    );
+
+    expect(machine.getState()).toBe('jumping');
+  });
+
+  it('keeps dashing locked until DASH_DURATION and exits exactly on time', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0, { dash: true }, { dash: true });
+    machine.update(
+      baseUpdate(buffer, 0, 0, {
+        actions: makeActions({ dash: true }),
+        abilities: ['dash'],
+      }),
+    );
+    expect(machine.getState()).toBe('dashing');
+
+    pushFrame(buffer, 1);
+    machine.update(
+      baseUpdate(buffer, 1, DASH_DURATION - 1, {
+        grounded: true,
+      }),
+    );
+    expect(machine.getState()).toBe('dashing');
+
+    pushFrame(buffer, 2);
+    machine.update(
+      baseUpdate(buffer, 2, DASH_DURATION, {
+        grounded: true,
+      }),
+    );
+    expect(machine.getState()).toBe('idle');
+  });
+
+  it('holds parry for PARRY_WINDOW and then recovers', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0, { parry: true }, { parry: true });
+    machine.update(baseUpdate(buffer, 0, 0, { actions: makeActions({ parry: true }) }));
+    expect(machine.getState()).toBe('parrying');
+
+    pushFrame(buffer, 1);
+    machine.update(baseUpdate(buffer, 1, PARRY_WINDOW - 1));
+    expect(machine.getState()).toBe('parrying');
+
+    pushFrame(buffer, 2);
+    machine.update(baseUpdate(buffer, 2, PARRY_WINDOW));
+    expect(machine.getState()).toBe('idle');
+  });
+
+  it('chains attacking1 -> attacking2 using buffered attack input', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0, { attack: true }, { attack: true });
+    machine.update(baseUpdate(buffer, 0, 0, { actions: makeActions({ attack: true }) }));
+    expect(machine.getState()).toBe('attacking1');
+
+    pushFrame(buffer, 1, { attack: true }, { attack: true });
+    machine.update(baseUpdate(buffer, 1, 119, { actions: makeActions({ attack: true }) }));
+    expect(machine.getState()).toBe('attacking1');
+
+    pushFrame(buffer, 2);
+    machine.update(baseUpdate(buffer, 2, 120));
+    expect(machine.getState()).toBe('attacking2');
+  });
+
+  it('recovers from attacking4 to locomotion state after duration', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine('attacking4');
+
+    pushFrame(buffer, 1, { moveLeft: true });
+    machine.update(baseUpdate(buffer, 1, 139, { actions: makeActions({ moveLeft: true }) }));
+    expect(machine.getState()).toBe('attacking4');
+
+    pushFrame(buffer, 2, { moveLeft: true });
+    machine.update(baseUpdate(buffer, 2, 140, { actions: makeActions({ moveLeft: true }) }));
+    expect(machine.getState()).toBe('running');
+  });
+
+  it('transitions to hurt and recovers after hurt duration', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0);
+    machine.update(baseUpdate(buffer, 0, 0, { tookHit: true }));
+    expect(machine.getState()).toBe('hurt');
+
+    pushFrame(buffer, 1);
+    machine.update(baseUpdate(buffer, 1, HIT_MERCY_IFRAME - 1));
+    expect(machine.getState()).toBe('hurt');
+
+    pushFrame(buffer, 2);
+    machine.update(baseUpdate(buffer, 2, HIT_MERCY_IFRAME));
+    expect(machine.getState()).toBe('idle');
+  });
+
+  it('keeps dead as terminal state', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+
+    pushFrame(buffer, 0);
+    machine.update(baseUpdate(buffer, 0, 0, { dead: true }));
+    expect(machine.getState()).toBe('dead');
+
+    pushFrame(buffer, 1, { moveRight: true }, { moveRight: true });
+    machine.update(baseUpdate(buffer, 1, 16, { actions: makeActions({ moveRight: true }) }));
+    expect(machine.getState()).toBe('dead');
+  });
+
+  it('canTransition enforces dash ability gate', () => {
+    const buffer = new InputBuffer();
+    const machine = new PlayerStateMachine();
+    const inputWithoutDash = baseUpdate(buffer, 0, 0, { abilities: [] });
+    const inputWithDash = baseUpdate(buffer, 0, 0, { abilities: ['dash'] });
+
+    expect(machine.canTransition('dashing', inputWithoutDash)).toBe(false);
+    expect(machine.canTransition('dashing', inputWithDash)).toBe(true);
+  });
+});
+
+describe('InputStateManager', () => {
+  it('tracks frame index and stores buffered snapshots', () => {
+    const manager = new InputStateManager();
+
+    manager.setKeyState('a', true);
+    const snapshot0 = manager.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0 });
+    const snapshot1 = manager.update({ now: 16, grounded: true, touchingWall: false, verticalVelocity: 0 });
+
+    expect(snapshot0.frame).toBe(0);
+    expect(snapshot1.frame).toBe(1);
+    expect(snapshot1.bufferedFrames.length).toBe(2);
+  });
+
+  it('computes justPressed only on edge frames', () => {
+    const manager = new InputStateManager();
+
+    manager.setKeyState('j', true);
+    const first = manager.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0 });
+    const second = manager.update({ now: 16, grounded: true, touchingWall: false, verticalVelocity: 0 });
+
+    expect(first.justPressed.attack).toBe(true);
+    expect(second.justPressed.attack).toBe(false);
+  });
+
+  it('updates combo state on hit and miss outcomes', () => {
+    const manager = new InputStateManager();
+
+    manager.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0, attackOutcome: 'hit', attackOnBeat: true });
+    expect(manager.getComboState()).toEqual({ hitCount: 1, allOnBeat: true });
+
+    manager.update({ now: 100, grounded: true, touchingWall: false, verticalVelocity: 0, attackOutcome: 'miss' });
+    expect(manager.getComboState()).toEqual({ hitCount: 0, allOnBeat: true });
+  });
+
+  it('applies dash ability gating through manager update', () => {
+    const manager = new InputStateManager();
+
+    manager.setKeyState('l', true);
+    manager.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0, abilities: [] });
+    expect(manager.getCurrentState()).toBe('idle');
+
+    const enabled = new InputStateManager();
+    enabled.setKeyState('l', true);
+    enabled.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0, abilities: ['dash'] });
+    expect(enabled.getCurrentState()).toBe('dashing');
+  });
+
+  it('supports attack chaining via buffered input in manager flow', () => {
+    const manager = new InputStateManager();
+
+    manager.setKeyState('j', true);
+    manager.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0 });
+    manager.setKeyState('j', false);
+    manager.update({ now: 40, grounded: true, touchingWall: false, verticalVelocity: 0 });
+
+    manager.setKeyState('j', true);
+    manager.update({ now: 90, grounded: true, touchingWall: false, verticalVelocity: 0 });
+    manager.setKeyState('j', false);
+
+    manager.update({ now: 120, grounded: true, touchingWall: false, verticalVelocity: 0 });
+    expect(manager.getCurrentState()).toBe('attacking2');
+  });
+
+  it('resets combo on timeout in manager flow', () => {
+    const manager = new InputStateManager({ comboTimeoutMs: 100 });
+
+    manager.update({ now: 0, grounded: true, touchingWall: false, verticalVelocity: 0, attackOutcome: 'hit', attackOnBeat: true });
+    expect(manager.getComboState().hitCount).toBe(1);
+
+    manager.update({ now: 100, grounded: true, touchingWall: false, verticalVelocity: 0 });
+    expect(manager.getComboState().hitCount).toBe(0);
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Preparing to run tests**
+codex
+I finished the initial implementation and comprehensive tests, and I’m running the Vitest suite now to catch any API or timing edge cases before I finalize.
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 1.27s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ❯ tests/input/actions.test.ts (9 tests | 1 failed) 17ms
+     ✓ maps WASD keys to directional actions 3ms
+     ✓ maps arrow keys to directional actions 1ms
+     ✓ maps jump on W and space keys 1ms
+     ✓ maps attack keys including key code aliases 0ms
+     ✓ maps parry keys 1ms
+     ✓ maps dash keys including shift 0ms
+     ✓ supports keyup via applyKeyboardEvent 0ms
+     ✓ calculates just-pressed actions from snapshots 0ms
+     × normalizes space token variants to space 9ms
+ ❯ tests/input/buffer.test.ts (6 tests | 2 failed) 19ms
+     ✓ stores only the last 10 frames by default 4ms
+     ✓ returns the latest frame snapshot 0ms
+
+thinking
+**Fixing key normalization and buffer query defaults**
+codex
+I found the failures: buffered press lookup had an `Infinity` default bug, and space-key normalization was trimming away `' '`. I’m patching those core issues plus one test fixture mistake, then rerunning the full suite.
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -89,2 +89,6 @@
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+apply_patch(auto_approved=true) exited 0 in 18ms:
+Success. Updated the following files:
+M src/input/actions.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+
+
+thinking
+**Updating core buffer logic**
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -70,3 +70,4 @@
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+apply_patch(auto_approved=true) exited 0 in 16ms:
+Success. Updated the following files:
+M src/input/buffer.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+
+
+thinking
+**Fixing test expectation**
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -85,3 +85,3 @@
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+apply_patch(auto_approved=true) exited 0 in 16ms:
+Success. Updated the following files:
+M tests/input/buffer.test.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Planning test rerun**
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 1.35s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/input/buffer.test.ts (6 tests) 6ms
+ ✓ tests/input/actions.test.ts (9 tests) 10ms
+ ❯ tests/input/stateMachine.test.ts (22 tests | 6 failed) 42ms
+     ✓ defines transition rules for every player state 3ms
+     ✓ transitions idle -> running from horizontal input 1ms
+     ✓ transitions running -> idle when horizontal input stops 0ms
+     × transitions idle -> jumping using buffered jump input 17ms
+     ✓ transitions jumping -> falling once upward velocity is gone 1ms
+     ✓ transitions falling -> wallSliding when touching a wall 0ms
+     ✓ transitions wallSliding -> wallJumping on jump input 0ms
+     ✓ allows jumping -> dashing when dash ability is unlocked 0ms
+     ✓ blocks dashing when dash ability is missing 1ms
+     × keeps dashing locked until DASH_DURATION and exits exactly on time 2ms
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Fixing initial frame input handling**
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -73,3 +73,3 @@
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+@@ -132,3 +132,3 @@
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+apply_patch(auto_approved=true) exited 0 in 15ms:
+Success. Updated the following files:
+M src/input/stateMachine.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Refactoring index initialization**
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -67,3 +67,3 @@
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+@@ -151,3 +151,3 @@
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+apply_patch(auto_approved=true) exited 0 in 16ms:
+Success. Updated the following files:
+M src/input/index.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 1.36s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 38ms
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 29ms
+ ✓ tests/input/stateMachine.test.ts (22 tests) 19ms
+ ✓ tests/input/actions.test.ts (9 tests) 6ms
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 26ms
+ ✓ tests/input/buffer.test.ts (6 tests) 8ms
+ ✓ tests/input/combo.test.ts (6 tests) 4ms
+
+ Test Files  7 passed (7)
+      Tests  163 passed (163)
+   Start at  18:49:41
+   Duration  938ms (transform 657ms, setup 0ms, import 936ms, tests 132ms, environment 1ms)
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Verifying build completes successfully**
+codex
+Core fixes are in and all tests are passing; I’m doing one final `build` check to confirm strict TypeScript compilation is clean too.
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 2 in 1.98s:
+
+> gale-fifth-sun@0.0.0 build
+> tsc && vite build
+
+src/input/buffer.ts(49,32): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+src/input/buffer.ts(71,37): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+src/input/buffer.ts(96,32): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+tests/input/buffer.test.ts(35,19): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..cdea01f87109edea18b7f77f5a7a1a851e2a0247
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -68,7 +68,8 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Replacing unsupported .at usage**
+codex
+TypeScript build surfaced one compatibility issue (`Array.prototype.at` isn’t available under the project’s ES2020 target). I’m replacing those calls with index-based access in both source and tests, then rerunning build/tests.
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -48,3 +48,3 @@
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+@@ -70,3 +70,5 @@
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const latestFrame = this.frames.at(-1)?.frame ?? Number.NEGATIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
+     const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+@@ -95,3 +97,3 @@
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+apply_patch(auto_approved=true) exited 0 in 17ms:
+Success. Updated the following files:
+M src/input/buffer.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..6b198e8e69c587c67f8261533e5b7b7ec972b475
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Noticing use of at(-1) in tests**
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -34,3 +34,3 @@
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+apply_patch(auto_approved=true) exited 0 in 17ms:
+Success. Updated the following files:
+M tests/input/buffer.test.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..fbe18f75db13e7ec9a6fabe058dce39bfb0fd36a
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -32,7 +32,7 @@
+     const frames = buffer.getFrames();
+     expect(frames).toHaveLength(10);
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+ 
+   it('returns the latest frame snapshot', () => {
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..fbe18f75db13e7ec9a6fabe058dce39bfb0fd36a
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -32,7 +32,7 @@
+     const frames = buffer.getFrames();
+     expect(frames).toHaveLength(10);
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+ 
+   it('returns the latest frame snapshot', () => {
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Prioritizing sequential test and build**
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 1.99s:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 82ms
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 60ms
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 57ms
+ ✓ tests/input/stateMachine.test.ts (22 tests) 21ms
+ ✓ tests/input/buffer.test.ts (6 tests) 11ms
+ ✓ tests/input/actions.test.ts (9 tests) 15ms
+ ✓ tests/input/combo.test.ts (6 tests) 5ms
+
+ Test Files  7 passed (7)
+      Tests  163 passed (163)
+   Start at  18:50:02
+   Duration  1.43s (transform 759ms, setup 0ms, import 1.23s, tests 251ms, environment 2ms)
+
+ succeeded in 3.27s:
+
+> gale-fifth-sun@0.0.0 build
+> tsc && vite build
+
+vite v7.3.1 building client environment for production...
+transforming...
+✓ 3 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                0.33 kB │ gzip: 0.25 kB
+dist/assets/index-CPx7o3UC.js  0.76 kB │ gzip: 0.43 kB
+✓ built in 94ms
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..fbe18f75db13e7ec9a6fabe058dce39bfb0fd36a
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -32,7 +32,7 @@
+     const frames = buffer.getFrames();
+     expect(frames).toHaveLength(10);
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+ 
+   it('returns the latest frame snapshot', () => {
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Planning git diff inspection**
+exec
+/bin/bash -lc 'git status --short' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 128 in 51ms:
+fatal: not a git repository (or any of the parent directories): .git
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..fbe18f75db13e7ec9a6fabe058dce39bfb0fd36a
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -32,7 +32,7 @@
+     const frames = buffer.getFrames();
+     expect(frames).toHaveLength(10);
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+ 
+   it('returns the latest frame snapshot', () => {
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Preparing line-numbered file listings**
+codex
+I’ve verified both `vitest` and `tsc + vite build` are green. I’m doing a quick line-number pass now so I can give you a precise file-by-file summary of what was implemented.
+exec
+/bin/bash -lc "nl -ba src/input/actions.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/input/buffer.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/input/stateMachine.ts | sed -n '1,360p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/input/combo.ts | sed -n '1,220p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+     1	export type InputAction =
+     2	  | 'moveLeft'
+     3	  | 'moveRight'
+     4	  | 'moveUp'
+     5	  | 'moveDown'
+     6	  | 'jump'
+     7	  | 'attack'
+     8	  | 'parry'
+     9	  | 'dash'
+    10	  | 'heavyAttack';
+    11	
+    12	export interface ActionState {
+    13	  moveLeft: boolean;
+    14	  moveRight: boolean;
+    15	  moveUp: boolean;
+    16	  moveDown: boolean;
+    17	  jump: boolean;
+    18	  attack: boolean;
+    19	  parry: boolean;
+    20	  dash: boolean;
+exec
+/bin/bash -lc "nl -ba src/input/index.ts | sed -n '1,320p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/input/actions.test.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/input/buffer.test.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/input/combo.test.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/input/stateMachine.test.ts | sed -n '1,520p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+     1	import type { ActionState, InputAction } from './actions';
+     2	import { cloneActionState } from './actions';
+     3	
+     4	export interface BufferedInputFrame {
+     5	  frame: number;
+     6	  timestamp: number;
+     7	  actions: ActionState;
+     8	  justPressed: ActionState;
+     9	}
+    10	
+    11	export interface BufferedFrameQuery {
+    12	  afterFrame?: number;
+    13	  beforeOrAtFrame?: number;
+    14	  withinFrames?: number;
+    15	}
+    16	
+    17	function cloneFrame(frame: BufferedInputFrame): BufferedInputFrame {
+    18	  return {
+    19	    frame: frame.frame,
+    20	    timestamp: frame.timestamp,
+ succeeded in 51ms:
+     1	import { DASH_DURATION, HIT_MERCY_IFRAME, PARRY_WINDOW } from '../shared/constants';
+     2	import type { AbilityId, PlayerState } from '../shared/types';
+     3	import type { ActionState, InputAction } from './actions';
+     4	import type { InputBuffer } from './buffer';
+     5	
+     6	const INPUT_BUFFER_WINDOW_FRAMES = 10;
+     7	const ATTACK_SEQUENCE: readonly PlayerState[] = ['attacking1', 'attacking2', 'attacking3', 'attacking4'];
+     8	
+     9	export interface PlayerStateMachineUpdate {
+    10	  now: number;
+    11	  frame: number;
+    12	  actions: ActionState;
+    13	  inputBuffer: InputBuffer;
+    14	  abilities: readonly AbilityId[];
+    15	  grounded: boolean;
+    16	  touchingWall: boolean;
+    17	  verticalVelocity: number;
+    18	  tookHit?: boolean;
+    19	  dead?: boolean;
+    20	}
+ succeeded in 51ms:
+     1	import type { ComboState } from '../shared/types';
+     2	
+     3	export const COMBO_MAX_HITS = 4;
+     4	export const DEFAULT_COMBO_TIMEOUT_MS = 900;
+     5	
+     6	export class ComboCounter {
+     7	  private hitCount = 0;
+     8	  private allOnBeat = true;
+     9	  private lastHitAt: number | null = null;
+    10	
+    11	  constructor(
+    12	    private readonly timeoutMs: number = DEFAULT_COMBO_TIMEOUT_MS,
+    13	    private readonly maxHits: number = COMBO_MAX_HITS,
+    14	  ) {}
+    15	
+    16	  public update(now: number): ComboState {
+    17	    this.applyTimeout(now);
+    18	    return this.getState();
+    19	  }
+    20	
+ succeeded in 50ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	import {
+     3	  KeyboardInputMapper,
+     4	  createEmptyActionState,
+     5	  getJustPressedActions,
+     6	  normalizeKeyToken,
+     7	} from '../../src/input/index';
+     8	
+     9	describe('KeyboardInputMapper', () => {
+    10	  it('maps WASD keys to directional actions', () => {
+    11	    const mapper = new KeyboardInputMapper();
+    12	
+    13	    mapper.setKeyState('a', true);
+    14	    mapper.setKeyState('d', true);
+    15	    mapper.setKeyState('w', true);
+    16	    mapper.setKeyState('s', true);
+    17	
+    18	    const state = mapper.getActionState();
+    19	    expect(state.moveLeft).toBe(true);
+    20	    expect(state.moveRight).toBe(true);
+ succeeded in 50ms:
+     1	import type { AbilityId, ComboState, PlayerState } from '../shared/types';
+     2	import {
+     3	  cloneActionState,
+     4	  createEmptyActionState,
+     5	  getJustPressedActions,
+     6	  KeyboardInputMapper,
+     7	  type ActionState,
+     8	  type KeyBindings,
+     9	  type KeyInput,
+    10	} from './actions';
+    11	import { InputBuffer, type BufferedInputFrame } from './buffer';
+    12	import { ComboCounter, DEFAULT_COMBO_TIMEOUT_MS } from './combo';
+    13	import { DEFAULT_STATE_DURATIONS, PlayerStateMachine } from './stateMachine';
+    14	
+    15	export * from './actions';
+    16	export * from './buffer';
+    17	export * from './combo';
+    18	export * from './stateMachine';
+    19	
+    20	export type AttackOutcome = 'hit' | 'miss';
+ succeeded in 51ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	import { InputBuffer, createEmptyActionState } from '../../src/input/index';
+     3	
+     4	function makeFrame(frame: number) {
+     5	  const actions = createEmptyActionState();
+     6	  const justPressed = createEmptyActionState();
+     7	
+     8	  if (frame % 2 === 0) {
+     9	    actions.attack = true;
+    10	  }
+    11	
+    12	  if (frame % 3 === 0) {
+    13	    justPressed.attack = true;
+    14	  }
+    15	
+    16	  return {
+    17	    frame,
+    18	    timestamp: frame * 16,
+    19	    actions,
+    20	    justPressed,
+ succeeded in 51ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	import { COMBO_MAX_HITS, ComboCounter } from '../../src/input/index';
+     3	
+     4	describe('ComboCounter', () => {
+     5	  it('starts at zero hits', () => {
+     6	    const combo = new ComboCounter();
+     7	    expect(combo.getState()).toEqual({ hitCount: 0, allOnBeat: true });
+     8	  });
+     9	
+    10	  it('increments on hit and tracks on-beat streak', () => {
+    11	    const combo = new ComboCounter();
+    12	
+    13	    combo.registerHit(0, true);
+    14	    combo.registerHit(100, true);
+    15	
+    16	    expect(combo.getState()).toEqual({ hitCount: 2, allOnBeat: true });
+    17	  });
+    18	
+    19	  it('marks allOnBeat false after any off-beat hit', () => {
+    20	    const combo = new ComboCounter();
+ succeeded in 51ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	import { DASH_DURATION, HIT_MERCY_IFRAME, PARRY_WINDOW } from '../../src/shared/constants';
+     3	import {
+     4	  InputBuffer,
+     5	  InputStateManager,
+     6	  PLAYER_STATE_TRANSITIONS,
+     7	  PlayerStateMachine,
+     8	  createEmptyActionState,
+     9	  type PlayerStateMachineUpdate,
+    10	} from '../../src/input/index';
+    11	import type { PlayerState } from '../../src/shared/types';
+    12	
+    13	const ALL_STATES: readonly PlayerState[] = [
+    14	  'idle',
+    15	  'running',
+    16	  'jumping',
+    17	  'falling',
+    18	  'wallSliding',
+    19	  'wallJumping',
+    20	  'dashing',
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..fbe18f75db13e7ec9a6fabe058dce39bfb0fd36a
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -32,7 +32,7 @@
+     const frames = buffer.getFrames();
+     expect(frames).toHaveLength(10);
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+ 
+   it('returns the latest frame snapshot', () => {
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+
+thinking
+**Crafting final implementation summary**
+codex
+Implemented the full input + player state system in `src/input/` with pure TypeScript, including keyboard mapping, 10-frame buffering, full `PlayerState` transitions, dash ability gating, duration locks, and combo tracking.
+
+**What I added**
+- Keyboard/action mapping (`WASD`, arrows, attack/parry/dash + normalization + edge detection):  
+  [actions.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts:1)
+- Input buffer (last 10 frames, recent/just-pressed queries):  
+  [buffer.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts:1)
+- Combo counter (hit streak, miss reset, timeout reset, max cap):  
+  [combo.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/combo.ts:1)
+- Player state machine:
+  - explicit transitions for every `PlayerState`
+  - dash gating via `abilities.includes('dash')`
+  - timed state locking (`dashing` uses `DASH_DURATION` exactly; also parry/hurt/attack timings)
+  - buffered combo chaining (`attacking1 -> ... -> attacking4`)  
+  [stateMachine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts:1)
+- Main manager export wiring everything together (and default export):  
+  [index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts:1)
+
+**Tests added (43 input tests total)**
+- [actions.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/actions.test.ts:1)
+- [buffer.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts:1)
+- [combo.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/combo.test.ts:1)
+- [stateMachine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/stateMachine.test.ts:1)
+
+**Verification**
+- `npm test`: passed (`163/163`, including new input tests)
+- `npm run build`: passed (`tsc` + `vite build`)
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+index dfa7995f4a46eca70e5d6a0a7f3bcd3b9b2f08ae..aa578dcd3e954d9f587541f8a354af57d8122686
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts
+@@ -87,6 +87,10 @@
+ }
+ 
+ export function normalizeKeyToken(token: string): string {
++  if (token === ' ') {
++    return 'space';
++  }
++
+   const normalized = token.trim().toLowerCase();
+   if (SPACE_TOKENS.has(normalized)) {
+     return 'space';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+index 299281106bddf3a0e5fb97f1e02a73e9fbb8a28f..ae31fc4637b4e5587a6ed496abf56cf07fa7fe65
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts
+@@ -46,7 +46,7 @@
+   }
+ 
+   public getLatestFrame(): BufferedInputFrame | undefined {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     return latest === undefined ? undefined : cloneFrame(latest);
+   }
+ 
+@@ -68,7 +68,10 @@
+ 
+   public getMostRecentJustPressedFrame(action: InputAction, query: BufferedFrameQuery = {}): number | null {
+     const afterFrame = query.afterFrame ?? Number.NEGATIVE_INFINITY;
+-    const beforeOrAtFrame = query.beforeOrAtFrame ?? Number.POSITIVE_INFINITY;
++    const latestFrame = this.frames.length > 0
++      ? this.frames[this.frames.length - 1].frame
++      : Number.NEGATIVE_INFINITY;
++    const beforeOrAtFrame = query.beforeOrAtFrame ?? latestFrame;
+     const withinFrames = query.withinFrames ?? this.maxFrames;
+     const floorFrame = beforeOrAtFrame - withinFrames + 1;
+ 
+@@ -92,7 +95,7 @@
+   }
+ 
+   private getRecentFloorFrame(withinFrames: number): number {
+-    const latest = this.frames.at(-1);
++    const latest = this.frames[this.frames.length - 1];
+     if (latest === undefined) {
+       return Number.POSITIVE_INFINITY;
+     }
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+index 5a827b011fa2b0586b0d96eab0daa2dafe9a1c6e..5ff72dac238f006370b3a5119416abbac86cf1c0
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts
+@@ -65,7 +65,7 @@
+     this.stateMachine = new PlayerStateMachine(
+       config.initialState ?? 'idle',
+       0,
+-      0,
++      -1,
+       config.stateDurations ?? DEFAULT_STATE_DURATIONS,
+     );
+   }
+@@ -149,7 +149,7 @@
+     this.keyboard.clear();
+     this.buffer.clear();
+     this.combo.reset();
+-    this.stateMachine.reset(now, 0);
++    this.stateMachine.reset(now, -1);
+   }
+ }
+ 
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+index b12546ea9470bfacf330293327ffa536d1f4fc52..5acd9c524923811fa788a7d745d5bc5835c6f749
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts
+@@ -71,7 +71,7 @@
+   constructor(
+     initialState: PlayerState = 'idle',
+     initialTimestamp: number = 0,
+-    initialFrame: number = 0,
++    initialFrame: number = -1,
+     durations: Partial<Record<PlayerState, number>> = {},
+   ) {
+     this.state = initialState;
+@@ -130,7 +130,7 @@
+     this.enterState(state, now, frame);
+   }
+ 
+-  public reset(now: number = 0, frame: number = 0): void {
++  public reset(now: number = 0, frame: number = -1): void {
+     this.enterState('idle', now, frame);
+     for (const key of Object.keys(this.lastConsumedPressFrame) as InputAction[]) {
+       delete this.lastConsumedPressFrame[key];
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+index b8093e20b315c86fd41234fd8ce1805f589489ab..fbe18f75db13e7ec9a6fabe058dce39bfb0fd36a
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts
+@@ -32,7 +32,7 @@
+     const frames = buffer.getFrames();
+     expect(frames).toHaveLength(10);
+     expect(frames[0].frame).toBe(5);
+-    expect(frames.at(-1)?.frame).toBe(14);
++    expect(frames[frames.length - 1]?.frame).toBe(14);
+   });
+ 
+   it('returns the latest frame snapshot', () => {
+@@ -83,7 +83,7 @@
+ 
+   it('returns cloned frame data to avoid outside mutation', () => {
+     const buffer = new InputBuffer();
+-    buffer.pushFrame(makeFrame(1));
++    buffer.pushFrame(makeFrame(2));
+ 
+     const frames = buffer.getFrames();
+     frames[0].actions.attack = false;
+
+tokens used
+113,223
+Implemented the full input + player state system in `src/input/` with pure TypeScript, including keyboard mapping, 10-frame buffering, full `PlayerState` transitions, dash ability gating, duration locks, and combo tracking.
+
+**What I added**
+- Keyboard/action mapping (`WASD`, arrows, attack/parry/dash + normalization + edge detection):  
+  [actions.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/actions.ts:1)
+- Input buffer (last 10 frames, recent/just-pressed queries):  
+  [buffer.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts:1)
+- Combo counter (hit streak, miss reset, timeout reset, max cap):  
+  [combo.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/combo.ts:1)
+- Player state machine:
+  - explicit transitions for every `PlayerState`
+  - dash gating via `abilities.includes('dash')`
+  - timed state locking (`dashing` uses `DASH_DURATION` exactly; also parry/hurt/attack timings)
+  - buffered combo chaining (`attacking1 -> ... -> attacking4`)  
+  [stateMachine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/stateMachine.ts:1)
+- Main manager export wiring everything together (and default export):  
+  [index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/index.ts:1)
+
+**Tests added (43 input tests total)**
+- [actions.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/actions.test.ts:1)
+- [buffer.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/buffer.test.ts:1)
+- [combo.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/combo.test.ts:1)
+- [stateMachine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/input/stateMachine.test.ts:1)
+
+**Verification**
+- `npm test`: passed (`163/163`, including new input tests)
+- `npm run build`: passed (`tsc` + `vite build`)

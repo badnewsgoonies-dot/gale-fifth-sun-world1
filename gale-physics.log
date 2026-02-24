@@ -1,0 +1,2260 @@
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce1-8aab-77e2-bf8f-232db2c89d4e
+--------
+user
+Objective: Implement the Physics & Collision Engine for "Gale of the Fifth Sun".
+
+You own the `src/physics/` directory.
+
+Core requirements:
+1. Implement an AABB physics engine. Gravity, velocity, acceleration integration.
+2. Collision detection: player↔tiles, player↔enemies, attacks↔enemies, enemy attacks↔player.
+3. Platform types: solid, oneWay (can jump through from below).
+4. Expose collision response methods: push-out, landing, wall contact, ceiling bonk.
+5. Provide ground and wall checks (for wall slide/jump).
+6. Flat surfaces only. No slopes.
+7. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+8. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+9. Write at least 30 unit tests using Vitest in `tests/physics/`.
+
+Export the main physics engine class/functions from `src/physics/index.ts`.
+deprecated: `collab` is deprecated. Use `[features].multi_agent` instead.
+  Enable it with `--enable multi_agent` or `[features].multi_agent` in config.toml. See https://github.com/openai/codex/blob/main/docs/config.md#feature-flags for details.
+mcp: codex_apps starting
+mcp: memory starting
+mcp: shellui starting
+mcp: codex_apps ready
+mcp: memory ready
+mcp: shellui ready
+mcp startup: ready: codex_apps, memory, shellui
+
+thinking
+**Planning initial inspection steps**
+codex
+Implementing this end-to-end in `src/physics/` with pure TypeScript and Vitest coverage. I’ll first inspect `src/shared/types.ts` and `src/shared/constants.ts` plus any existing physics/test structure so we can match the project’s contracts exactly before coding.
+exec
+/bin/bash -lc 'rg -n "physics|collision|AABB|oneWay|platform|wall|gravity" src tests || true' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'ls -la' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg --files' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+total 132
+drwxrwxr-x  7 geni geni  4096 Feb 23 18:41 .
+drwxrwxr-x  4 geni geni  4096 Feb 23 18:32 ..
+-rw-rw-r--  1 geni geni   388 Feb 23 18:33 MANIFEST.md
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:41 dist
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:32 docs
+-rw-rw-r--  1 geni geni   912 Feb 23 18:33 gale-beat-obj.txt
+-rw-rw-r--  1 geni geni  1721 Feb 23 18:42 gale-beat.log
+-rw-rw-r--  1 geni geni  1012 Feb 23 18:33 gale-combat-obj.txt
+-rw-rw-r--  1 geni geni  1761 Feb 23 18:42 gale-combat.log
+-rw-rw-r--  1 geni geni   981 Feb 23 18:33 gale-input-obj.txt
+-rw-rw-r--  1 geni geni  1730 Feb 23 18:42 gale-input.log
+-rw-rw-r--  1 geni geni   885 Feb 23 18:33 gale-physics-obj.txt
+-rw-rw-r--  1 geni geni  1956 Feb 23 18:42 gale-physics.log
+-rw-rw-r--  1 geni geni   305 Feb 23 18:34 index.html
+drwxrwxr-x 40 geni geni  4096 Feb 23 18:39 node_modules
+-rw-rw-r--  1 geni geni 48950 Feb 23 18:32 package-lock.json
+-rw-rw-r--  1 geni geni   309 Feb 23 18:32 package.json
+-rw-rw-r--  1 geni geni   448 Feb 23 18:41 run_workers.sh
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:40 src
+ succeeded in 51ms:
+src/shared/types.ts:1:export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+src/shared/types.ts:48:export type TileType = 'empty' | 'solid' | 'oneWay' | 'spike' | 'water' | 'savePoint' | 'artifact' | 'bossDoor';
+src/shared/types.ts:89:  'dash' | 'jump' | 'wallJump' | 'land' |
+src/shared/types.ts:99:export interface AABB {
+ succeeded in 51ms:
+Total output lines: 3265
+
+gale-physics.log
+gale-input-obj.txt
+gale-input.log
+index.html
+gale-combat-obj.txt
+dist/index.html
+dist/assets/index-CPx7o3UC.js
+gale-beat.log
+node_modules/source-map-js/README.md
+node_modules/source-map-js/LICENSE
+node_modules/source-map-js/lib/source-map-consumer.d.ts
+node_modules/source-map-js/lib/base64-vlq.js
+node_modules/source-map-js/lib/source-map-generator.js
+node_modules/source-map-js/lib/source-map-consumer.js
+node_modules/source-map-js/lib/binary-search.js
+node_modules/source-map-js/lib/source-node.js
+node_modules/source-map-js/lib/mapping-list.js
+node_modules/source-map-js/lib/source-map-generator.d.ts
+
+thinking
+**Checking existing physics files**
+codex
+I found the shared type file references we need. Next I’m reading `src/shared/types.ts`, `src/shared/constants.ts`, and current `src/physics` and test layout to build exactly against those interfaces.
+exec
+/bin/bash -lc 'ls -la src src/shared src/physics tests tests/physics || true' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,240p' src/shared/types.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,280p' src/shared/constants.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg -n \"from './physics|from \\\"./physics|src/physics|Physics\" src tests | head -n 200" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+ls: cannot access 'src/physics': No such file or directory
+ls: cannot access 'tests/physics': No such file or directory
+src:
+total 16
+drwxrwxr-x 3 geni geni 4096 Feb 23 18:40 .
+drwxrwxr-x 7 geni geni 4096 Feb 23 18:41 ..
+-rw-rw-r-- 1 geni geni   77 Feb 23 18:34 main.ts
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:33 shared
+
+src/shared:
+total 16
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:33 .
+drwxrwxr-x 3 geni geni 4096 Feb 23 18:40 ..
+-rw-rw-r-- 1 geni geni 1315 Feb 23 18:33 constants.ts
+-rw-rw-r-- 1 geni geni 2853 Feb 23 18:33 types.ts
+
+tests:
+total 8
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:40 .
+drwxrwxr-x 7 geni geni 4096 Feb 23 18:41 ..
+ succeeded in 51ms:
+export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+
+export type TimingRating = 'perfect' | 'close' | 'miss';
+
+export interface BeatEvent {
+  beatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+  timestamp: number;
+}
+
+export interface TimingResult {
+  rating: TimingRating;
+  offsetMs: number;
+}
+
+export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+
+export interface DamageEvent {
+  source: string;
+  target: string;
+ succeeded in 51ms:
+// Physics
+export const GRAVITY = 980;
+export const PLAYER_SPEED = 300;
+export const JUMP_VELOCITY = -520;
+export const WALL_SLIDE_SPEED = 60;
+export const WALL_JUMP_X = 350;
+export const WALL_JUMP_Y = -480;
+export const DASH_SPEED = 600;
+export const DASH_DURATION = 150; // ms
+
+// Timing
+export const BEAT_BPM_DEFAULT = 120;
+export const PERFECT_WINDOW = 50;   // ms
+export const CLOSE_WINDOW = 150;    // ms
+export const HIT_MERCY_IFRAME = 200; // ms
+
+// Dash iframes by timing
+export const DASH_IFRAME_MISS = 0;
+export const DASH_IFRAME_CLOSE = 100;
+export const DASH_IFRAME_PERFECT = 250;
+ succeeded in 50ms:
+src/shared/constants.ts:1:// Physics
+
+thinking
+**Inspecting project config and requirements**
+codex
+There’s no existing `src/physics` module yet, so I’ll create it from scratch. I’m now checking project config (`package.json`, `tsconfig`, and objective notes) to ensure exports/tests wire up correctly on first pass.
+exec
+/bin/bash -lc 'cat package.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat tsconfig.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat tsconfig.node.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat gale-physics-obj.txt' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat MANIFEST.md' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+{"name":"gale-fifth-sun","private":true,"version":"0.0.0","type":"module","scripts":{"dev":"vite","build":"tsc && vite build","preview":"vite preview","test":"vitest run"},"dependencies":{"phaser":"^3.90.0"},"devDependencies":{"@types/node":"^25.3.0","typescript":"^5.9.3","vite":"^7.3.1","vitest":"^4.0.18"}}
+ succeeded in 51ms:
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+ succeeded in 51ms:
+{"compilerOptions": {"composite": true, "skipLibCheck": true, "module": "ESNext", "moduleResolution": "bundler", "allowSyntheticDefaultImports": true}}
+ succeeded in 51ms:
+Objective: Implement the Physics & Collision Engine for "Gale of the Fifth Sun".
+
+You own the `src/physics/` directory.
+
+Core requirements:
+1. Implement an AABB physics engine. Gravity, velocity, acceleration integration.
+2. Collision detection: player↔tiles, player↔enemies, attacks↔enemies, enemy attacks↔player.
+3. Platform types: solid, oneWay (can jump through from below).
+4. Expose collision response methods: push-out, landing, wall contact, ceiling bonk.
+5. Provide ground and wall checks (for wall slide/jump).
+6. Flat surfaces only. No slopes.
+7. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+8. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+9. Write at least 30 unit tests using Vitest in `tests/physics/`.
+
+Export the main physics engine class/functions from `src/physics/index.ts`.
+ succeeded in 51ms:
+# Gale of the Fifth Sun — Build Manifest
+## Current Phase: 0
+## World: 1 — Xoxochitla
+
+### Phase 1 — Core: PENDING
+- Physics: 0 files, 0 LOC, 0 tests
+- Input: 0 files, 0 LOC, 0 tests
+- Beat: 0 files, 0 LOC, 0 tests
+- Combat: 0 files, 0 LOC, 0 tests
+- Build: PENDING
+- All tests: 0/0
+
+### Phase 2 — Content: PENDING
+
+### Phase 3 — Presentation: PENDING
+
+### Integration: PENDING
+
+thinking
+**Planning module implementation**
+exec
+/bin/bash -lc "sed -n '1,200p' src/main.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+// Entry point for Vite
+console.log('Gale of the Fifth Sun - Game started');
+
+
+thinking
+**Designing detailed physics engine**
+thinking
+**Planning comprehensive tile collision tests**
+codex
+I’ve mapped the contracts and there’s no existing physics code, so we can design a clean module around `AABB`, `TileType`, `Vector2`, `GRAVITY`, and `TILE_SIZE`.  
+
+Plan:
+1. Create `src/physics/engine.ts` with a pure TypeScript `PhysicsEngine` class and exported helper types/functions.
+2. Implement integration (acceleration + gravity), AABB overlap checks, push-out resolution, and explicit response helpers (`landing`, `wall contact`, `ceiling bonk`).
+3. Implement tile collision resolution with `solid` and `oneWay` rules (axis-separated resolution, one-way top-only behavior).
+4. Add ground/wall probe checks for wall slide/jump logic.
+5. Implement non-tile collision detection APIs: player↔enemies, attacks↔enemies, enemy attacks↔player.
+6. Export all public APIs from `src/physics/index.ts`.
+7. Add a comprehensive Vitest suite in `tests/physics/` with at least 30 tests, then run `npm test` and fix any issues.
+
+thinking
+**Planning detailed physics engine implementation**
+codex
+I’m ready to implement the physics module now. I’ll add `src/physics/engine.ts` with the `PhysicsEngine` class plus exported helper types/functions, then wire `src/physics/index.ts` to expose the public API.
+exec
+/bin/bash -lc 'mkdir -p src/physics' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Creating engine.ts content**
+exec
+/bin/bash -lc "cat > src/physics/engine.ts <<'EOF'
+import { GRAVITY, TILE_SIZE } from '../shared/constants';
+import type { AABB, TileType, Vector2 } from '../shared/types';
+
+export type CollisionSide = 'left' | 'right' | 'top' | 'bottom';
+export type CollisionAxis = 'x' | 'y';
+
+type CollidableTileType = Extract<TileType, 'solid' | 'oneWay'>;
+
+const DEFAULT_EPSILON = 0.001;
+const PROBE_DEPTH = 1;
+const SOLID_TILE_TYPES: readonly CollidableTileType[] = ['solid'];
+const PLAYER_TILE_TYPES: readonly CollidableTileType[] = ['solid', 'oneWay'];
+
+export interface PhysicsConfig {
+  gravity: number;
+  tileSize: number;
+  epsilon: number;
+}
+
+export interface PhysicsBody {
+  bounds: AABB;
+  velocity: Vector2;
+  acceleration: Vector2;
+}
+
+export interface WallContacts {
+  left: boolean;
+  right: boolean;
+}
+
+export interface TileCollision {
+  tileX: number;
+  tileY: number;
+  tileType: CollidableTileType;
+  side: CollisionSide;
+}
+
+export interface PushOutResult {
+  bounds: AABB;
+  side: CollisionSide | null;
+  correction: Vector2;
+}
+
+export interface PlayerTileCollisionResult {
+  bounds: AABB;
+  velocity: Vector2;
+  contacts: TileCollision[];
+  landed: boolean;
+  wallContact: WallContacts;
+  ceilingBonk: boolean;
+  grounded: boolean;
+}
+
+export interface PairCollision {
+  sourceIndex: number;
+  targetIndex: number;
+}
+
+export interface PlayerStepInput {
+  body: PhysicsBody;
+  tiles: TileType[][];
+  deltaSeconds: number;
+  enemies?: readonly AABB[];
+  playerAttacks?: readonly AABB[];
+  enemyAttacks?: readonly AABB[];
+}
+
+export interface PlayerStepResult {
+  body: PhysicsBody;
+  tile: PlayerTileCollisionResult;
+  playerEnemyCollisions: number[];
+  attackEnemyCollisions: PairCollision[];
+  enemyAttackCollisions: number[];
+}
+
+interface TileCell {
+  x: number;
+  y: number;
+  type: CollidableTileType;
+  bounds: AABB;
+}
+
+function cloneAABB(aabb: AABB): AABB {
+  return {
+    x: aabb.x,
+    y: aabb.y,
+    width: aabb.width,
+    height: aabb.height,
+  };
+}
+
+function cloneVector(vector: Vector2): Vector2 {
+  return {
+    x: vector.x,
+    y: vector.y,
+  };
+}
+
+function combineAABBs(first: AABB, second: AABB): AABB {
+  const minX = Math.min(first.x, second.x);
+  const minY = Math.min(first.y, second.y);
+  const maxX = Math.max(first.x + first.width, second.x + second.width);
+  const maxY = Math.max(first.y + first.height, second.y + second.height);
+
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+  };
+}
+
+function tileToAABB(tileX: number, tileY: number, tileSize: number): AABB {
+  return {
+    x: tileX * tileSize,
+    y: tileY * tileSize,
+    width: tileSize,
+    height: tileSize,
+  };
+}
+
+function isCollidableTileType(tile: TileType): tile is CollidableTileType {
+  return tile === 'solid' || tile === 'oneWay';
+}
+
+function sortTileCells(cells: TileCell[], axis: CollisionAxis, velocity: number): void {
+  if (velocity === 0) {
+    return;
+  }
+
+  if (axis === 'x') {
+    if (velocity > 0) {
+      cells.sort((a, b) => a.x - b.x || a.y - b.y);
+      return;
+    }
+
+    cells.sort((a, b) => b.x - a.x || a.y - b.y);
+    return;
+  }
+
+  if (velocity > 0) {
+    cells.sort((a, b) => a.y - b.y || a.x - b.x);
+    return;
+  }
+
+  cells.sort((a, b) => b.y - a.y || a.x - b.x);
+}
+
+export function intersectsAABB(first: AABB, second: AABB): boolean {
+  return (
+    first.x < second.x + second.width
+    && first.x + first.width > second.x
+    && first.y < second.y + second.height
+    && first.y + first.height > second.y
+  );
+}
+
+export class PhysicsEngine {
+  readonly config: PhysicsConfig;
+
+  constructor(config: Partial<PhysicsConfig> = {}) {
+    this.config = {
+      gravity: config.gravity ?? GRAVITY,
+      tileSize: config.tileSize ?? TILE_SIZE,
+      epsilon: config.epsilon ?? DEFAULT_EPSILON,
+    };
+  }
+
+  integrate(body: PhysicsBody, deltaSeconds: number, useGravity = true): PhysicsBody {
+    const step = Math.max(0, deltaSeconds);
+    const nextVelocity = this.integrateVelocity(body.velocity, body.acceleration, step, useGravity);
+
+    return {
+      bounds: {
+        x: body.bounds.x + nextVelocity.x * step,
+        y: body.bounds.y + nextVelocity.y * step,
+        width: body.bounds.width,
+        height: body.bounds.height,
+      },
+      velocity: nextVelocity,
+      acceleration: cloneVector(body.acceleration),
+    };
+  }
+
+  integrateVelocity(velocity: Vector2, acceleration: Vector2, deltaSeconds: number, useGravity = true): Vector2 {
+    const step = Math.max(0, deltaSeconds);
+    const gravityY = useGravity ? this.config.gravity : 0;
+
+    return {
+      x: velocity.x + acceleration.x * step,
+      y: velocity.y + (acceleration.y + gravityY) * step,
+    };
+  }
+
+  pushOut(dynamicBody: AABB, staticBody: AABB, axisPreference?: CollisionAxis): PushOutResult {
+    if ("'!intersectsAABB(dynamicBody, staticBody)) {
+      return {
+        bounds: cloneAABB(dynamicBody),
+        side: null,
+        correction: { x: 0, y: 0 },
+      };
+    }
+
+    const moveLeft = -(dynamicBody.x + dynamicBody.width - staticBody.x);
+    const moveRight = staticBody.x + staticBody.width - dynamicBody.x;
+    const moveUp = -(dynamicBody.y + dynamicBody.height - staticBody.y);
+    const moveDown = staticBody.y + staticBody.height - dynamicBody.y;
+
+    const xCorrection = Math.abs(moveLeft) <= Math.abs(moveRight) ? moveLeft : moveRight;
+    const yCorrection = Math.abs(moveUp) <= Math.abs(moveDown) ? moveUp : moveDown;
+
+    const chooseXAxis = axisPreference === '"'x'
+      || (axisPreference === undefined && Math.abs(xCorrection) <= Math.abs(yCorrection));
+
+    if (chooseXAxis) {
+      const corrected = {
+        x: dynamicBody.x + xCorrection,
+        y: dynamicBody.y,
+        width: dynamicBody.width,
+        height: dynamicBody.height,
+      };
+
+      return {
+        bounds: corrected,
+        side: xCorrection < 0 ? 'right' : 'left',
+        correction: {
+          x: xCorrection,
+          y: 0,
+        },
+      };
+    }
+
+    const corrected = {
+      x: dynamicBody.x,
+      y: dynamicBody.y + yCorrection,
+      width: dynamicBody.width,
+      height: dynamicBody.height,
+    };
+
+    return {
+      bounds: corrected,
+      side: yCorrection < 0 ? 'bottom' : 'top',
+      correction: {
+        x: 0,
+        y: yCorrection,
+      },
+    };
+  }
+
+  applyLandingResponse(velocity: Vector2): Vector2 {
+    return {
+      x: velocity.x,
+      y: velocity.y > 0 ? 0 : velocity.y,
+    };
+  }
+
+  applyWallContactResponse(velocity: Vector2, wall: 'left' | 'right'): Vector2 {
+    if (wall === 'left' && velocity.x < 0) {
+      return {
+        x: 0,
+        y: velocity.y,
+      };
+    }
+
+    if (wall === 'right' && velocity.x > 0) {
+      return {
+        x: 0,
+        y: velocity.y,
+      };
+    }
+
+    return cloneVector(velocity);
+  }
+
+  applyCeilingBonkResponse(velocity: Vector2): Vector2 {
+    return {
+      x: velocity.x,
+      y: velocity.y < 0 ? 0 : velocity.y,
+    };
+  }
+
+  resolvePlayerTileCollisions(
+    body: PhysicsBody,
+    tiles: TileType[][],
+    deltaSeconds: number,
+  ): PlayerTileCollisionResult {
+    const step = Math.max(0, deltaSeconds);
+    const previousBounds = cloneAABB(body.bounds);
+    let velocity = this.integrateVelocity(body.velocity, body.acceleration, step, true);
+
+    const contacts: TileCollision[] = [];
+    let wallLeft = false;
+    let wallRight = false;
+    let landed = false;
+    let ceilingBonk = false;
+
+    let horizontalBounds = {
+      x: previousBounds.x + velocity.x * step,
+      y: previousBounds.y,
+      width: previousBounds.width,
+      height: previousBounds.height,
+    };
+
+    const horizontalSweep = combineAABBs(previousBounds, horizontalBounds);
+    const horizontalTiles = this.collectTiles(horizontalSweep, tiles, SOLID_TILE_TYPES);
+    sortTileCells(horizontalTiles, 'x', velocity.x);
+
+    for (const tile of horizontalTiles) {
+      if ("'!intersectsAABB(horizontalBounds, tile.bounds)) {
+        continue;
+      }
+
+      if (velocity.x > 0) {
+        horizontalBounds = {
+          x: tile.bounds.x - horizontalBounds.width,
+          y: horizontalBounds.y,
+          width: horizontalBounds.width,
+          height: horizontalBounds.height,
+        };
+
+        velocity = this.applyWallContactResponse(velocity, '"'right');
+        wallRight = true;
+        contacts.push({ tileX: tile.x, tileY: tile.y, tileType: tile.type, side: 'right' });
+        continue;
+      }
+
+      if (velocity.x < 0) {
+        horizontalBounds = {
+          x: tile.bounds.x + tile.bounds.width,
+          y: horizontalBounds.y,
+          width: horizontalBounds.width,
+          height: horizontalBounds.height,
+        };
+
+        velocity = this.applyWallContactResponse(velocity, 'left');
+        wallLeft = true;
+        contacts.push({ tileX: tile.x, tileY: tile.y, tileType: tile.type, side: 'left' });
+        continue;
+      }
+
+      const pushed = this.pushOut(horizontalBounds, tile.bounds, 'x');
+      horizontalBounds = pushed.bounds;
+
+      if (pushed.side === 'left') {
+        wallLeft = true;
+      }
+
+      if (pushed.side === 'right') {
+        wallRight = true;
+      }
+
+      if (pushed.side "'!== null) {
+        contacts.push({ tileX: tile.x, tileY: tile.y, tileType: tile.type, side: pushed.side });
+      }
+    }
+
+    let verticalBounds = {
+      x: horizontalBounds.x,
+      y: previousBounds.y + velocity.y * step,
+      width: horizontalBounds.width,
+      height: horizontalBounds.height,
+    };
+
+    const verticalStart = {
+      x: horizontalBounds.x,
+      y: previousBounds.y,
+      width: horizontalBounds.width,
+      height: horizontalBounds.height,
+    };
+
+    const verticalSweep = combineAABBs(verticalStart, verticalBounds);
+    const verticalTiles = this.collectTiles(verticalSweep, tiles, PLAYER_TILE_TYPES);
+    sortTileCells(verticalTiles, '"'y', velocity.y);
+
+    for (const tile of verticalTiles) {
+      if ("'!intersectsAABB(verticalBounds, tile.bounds)) {
+        continue;
+      }
+
+      if (
+        tile.type === '"'oneWay'
+        && "'!this.canLandOnOneWay(previousBounds, verticalBounds, velocity.y, tile.bounds)
+      ) {
+        continue;
+      }
+
+      if (velocity.y > 0) {
+        verticalBounds = {
+          x: verticalBounds.x,
+          y: tile.bounds.y - verticalBounds.height,
+          width: verticalBounds.width,
+          height: verticalBounds.height,
+        };
+
+        velocity = this.applyLandingResponse(velocity);
+        landed = true;
+        contacts.push({ tileX: tile.x, tileY: tile.y, tileType: tile.type, side: '"'bottom' });
+        continue;
+      }
+
+      if (velocity.y < 0) {
+        if (tile.type === 'oneWay') {
+          continue;
+        }
+
+        verticalBounds = {
+          x: verticalBounds.x,
+          y: tile.bounds.y + tile.bounds.height,
+          width: verticalBounds.width,
+          height: verticalBounds.height,
+        };
+
+        velocity = this.applyCeilingBonkResponse(velocity);
+        ceilingBonk = true;
+        contacts.push({ tileX: tile.x, tileY: tile.y, tileType: tile.type, side: 'top' });
+        continue;
+      }
+
+      if (tile.type === 'oneWay') {
+        continue;
+      }
+
+      const pushed = this.pushOut(verticalBounds, tile.bounds, 'y');
+      verticalBounds = pushed.bounds;
+
+      if (pushed.side === 'bottom') {
+        velocity = this.applyLandingResponse(velocity);
+        landed = true;
+      }
+
+      if (pushed.side === 'top') {
+        velocity = this.applyCeilingBonkResponse(velocity);
+        ceilingBonk = true;
+      }
+
+      if (pushed.side "'!== null) {
+        contacts.push({ tileX: tile.x, tileY: tile.y, tileType: tile.type, side: pushed.side });
+      }
+    }
+
+    const probeWalls = this.checkWallContacts(verticalBounds, tiles);
+    const wallContact = {
+      left: wallLeft || probeWalls.left,
+      right: wallRight || probeWalls.right,
+    };
+
+    const grounded = landed || this.checkGrounded(verticalBounds, tiles);
+
+    return {
+      bounds: verticalBounds,
+      velocity,
+      contacts,
+      landed,
+      wallContact,
+      ceilingBonk,
+      grounded,
+    };
+  }
+
+  checkGrounded(bounds: AABB, tiles: TileType[][]): boolean {
+    const probe = {
+      x: bounds.x + this.config.epsilon,
+      y: bounds.y + bounds.height,
+      width: Math.max(bounds.width - this.config.epsilon * 2, this.config.epsilon),
+      height: PROBE_DEPTH,
+    };
+
+    const candidates = this.collectTiles(probe, tiles, PLAYER_TILE_TYPES);
+
+    for (const tile of candidates) {
+      if (!intersectsAABB(probe, tile.bounds)) {
+        continue;
+      }
+
+      if (tile.type === '"'oneWay') {
+        const feet = bounds.y + bounds.height;
+
+        if (feet > tile.bounds.y + this.config.epsilon) {
+          continue;
+        }
+      }
+
+      return true;
+    }
+
+    return false;
+  }
+
+  isGrounded(bounds: AABB, tiles: TileType[][]): boolean {
+    return this.checkGrounded(bounds, tiles);
+  }
+
+  checkWallContacts(bounds: AABB, tiles: TileType[][]): WallContacts {
+    const probeHeight = Math.max(bounds.height - this.config.epsilon * 2, this.config.epsilon);
+
+    const leftProbe = {
+      x: bounds.x - PROBE_DEPTH,
+      y: bounds.y + this.config.epsilon,
+      width: PROBE_DEPTH,
+      height: probeHeight,
+    };
+
+    const rightProbe = {
+      x: bounds.x + bounds.width,
+      y: bounds.y + this.config.epsilon,
+      width: PROBE_DEPTH,
+      height: probeHeight,
+    };
+
+    return {
+      left: this.probeSolidAt(leftProbe, tiles),
+      right: this.probeSolidAt(rightProbe, tiles),
+    };
+  }
+
+  getWallContacts(bounds: AABB, tiles: TileType[][]): WallContacts {
+    return this.checkWallContacts(bounds, tiles);
+  }
+
+  detectPlayerEnemyCollisions(player: AABB, enemies: readonly AABB[]): number[] {
+    const hits: number[] = [];
+
+    for (let enemyIndex = 0; enemyIndex < enemies.length; enemyIndex += 1) {
+      if (intersectsAABB(player, enemies[enemyIndex])) {
+        hits.push(enemyIndex);
+      }
+    }
+
+    return hits;
+  }
+
+  detectAttacksVsEnemies(attacks: readonly AABB[], enemies: readonly AABB[]): PairCollision[] {
+    const collisions: PairCollision[] = [];
+
+    for (let attackIndex = 0; attackIndex < attacks.length; attackIndex += 1) {
+      for (let enemyIndex = 0; enemyIndex < enemies.length; enemyIndex += 1) {
+        if (intersectsAABB(attacks[attackIndex], enemies[enemyIndex])) {
+          collisions.push({ sourceIndex: attackIndex, targetIndex: enemyIndex });
+        }
+      }
+    }
+
+    return collisions;
+  }
+
+  detectEnemyAttacksVsPlayer(enemyAttacks: readonly AABB[], player: AABB): number[] {
+    const hits: number[] = [];
+
+    for (let attackIndex = 0; attackIndex < enemyAttacks.length; attackIndex += 1) {
+      if (intersectsAABB(enemyAttacks[attackIndex], player)) {
+        hits.push(attackIndex);
+      }
+    }
+
+    return hits;
+  }
+
+  stepPlayer(input: PlayerStepInput): PlayerStepResult {
+    const tile = this.resolvePlayerTileCollisions(input.body, input.tiles, input.deltaSeconds);
+    const body: PhysicsBody = {
+      bounds: cloneAABB(tile.bounds),
+      velocity: cloneVector(tile.velocity),
+      acceleration: cloneVector(input.body.acceleration),
+    };
+
+    const enemies = input.enemies ?? [];
+    const playerAttacks = input.playerAttacks ?? [];
+    const enemyAttacks = input.enemyAttacks ?? [];
+
+    return {
+      body,
+      tile,
+      playerEnemyCollisions: this.detectPlayerEnemyCollisions(body.bounds, enemies),
+      attackEnemyCollisions: this.detectAttacksVsEnemies(playerAttacks, enemies),
+      enemyAttackCollisions: this.detectEnemyAttacksVsPlayer(enemyAttacks, body.bounds),
+    };
+  }
+
+  private canLandOnOneWay(previousBounds: AABB, currentBounds: AABB, velocityY: number, tileBounds: AABB): boolean {
+    if (velocityY <= 0) {
+      return false;
+    }
+
+    const previousFeet = previousBounds.y + previousBounds.height;
+    const currentFeet = currentBounds.y + currentBounds.height;
+
+    return (
+      previousFeet <= tileBounds.y + this.config.epsilon
+      && currentFeet >= tileBounds.y
+    );
+  }
+
+  private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+    const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+
+    for (const candidate of candidates) {
+      if (intersectsAABB(probe, candidate.bounds)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private collectTiles(bounds: AABB, tiles: TileType[][], allowedTypes: readonly CollidableTileType[]): TileCell[] {
+    if (tiles.length === 0) {
+      return [];
+    }
+
+    const gridHeight = tiles.length;
+    const gridWidth = tiles[0]?.length ?? 0;
+
+    if (gridWidth === 0) {
+      return [];
+    }
+
+    const rawMinTileX = Math.floor(bounds.x / this.config.tileSize);
+    const rawMaxTileX = Math.floor((bounds.x + bounds.width - this.config.epsilon) / this.config.tileSize);
+    const rawMinTileY = Math.floor(bounds.y / this.config.tileSize);
+    const rawMaxTileY = Math.floor((bounds.y + bounds.height - this.config.epsilon) / this.config.tileSize);
+
+    if (rawMaxTileX < 0 || rawMaxTileY < 0 || rawMinTileX >= gridWidth || rawMinTileY >= gridHeight) {
+      return [];
+    }
+
+    const minTileX = Math.max(0, rawMinTileX);
+    const maxTileX = Math.min(gridWidth - 1, rawMaxTileX);
+    const minTileY = Math.max(0, rawMinTileY);
+    const maxTileY = Math.min(gridHeight - 1, rawMaxTileY);
+
+    if (maxTileX < minTileX || maxTileY < minTileY) {
+      return [];
+    }
+
+    const collected: TileCell[] = [];
+
+    for (let tileY = minTileY; tileY <= maxTileY; tileY += 1) {
+      for (let tileX = minTileX; tileX <= maxTileX; tileX += 1) {
+        const tileType = tiles[tileY]?.[tileX] ?? 'empty';
+
+        if ("'!isCollidableTileType(tileType)) {
+          continue;
+        }
+
+        if (!allowedTypes.includes(tileType)) {
+          continue;
+        }
+
+        collected.push({
+          x: tileX,
+          y: tileY,
+          type: tileType,
+          bounds: tileToAABB(tileX, tileY, this.config.tileSize),
+        });
+      }
+    }
+
+    return collected;
+  }
+}
+EOF' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Creating index exports**
+exec
+/bin/bash -lc "cat > src/physics/index.ts <<'EOF'
+export {
+  PhysicsEngine,
+  intersectsAABB,
+} from './engine';
+
+export type {
+  CollisionAxis,
+  CollisionSide,
+  PairCollision,
+  PhysicsBody,
+  PhysicsConfig,
+  PlayerStepInput,
+  PlayerStepResult,
+  PlayerTileCollisionResult,
+  PushOutResult,
+  TileCollision,
+  WallContacts,
+} from './engine';
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Preparing test setup**
+codex
+Core engine code is in place with integration, tile resolution (`solid` + `oneWay`), response helpers, checks, and non-tile collision APIs. I’m adding a large Vitest suite now to validate behavior across movement, collisions, and edge cases (30+ tests).
+exec
+/bin/bash -lc 'mkdir -p tests/physics' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Crafting comprehensive physics tests**
+exec
+/bin/bash -lc "cat > tests/physics/physics-engine.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+
+import { GRAVITY, TILE_SIZE } from '../../src/shared/constants';
+import type { AABB, TileType } from '../../src/shared/types';
+import { PhysicsEngine, intersectsAABB, type PhysicsBody } from '../../src/physics';
+
+function createTiles(width = 6, height = 6, fill: TileType = 'empty'): TileType[][] {
+  return Array.from({ length: height }, () => Array.from({ length: width }, () => fill));
+}
+
+function setTile(tiles: TileType[][], tileX: number, tileY: number, type: TileType): void {
+  tiles[tileY][tileX] = type;
+}
+
+function createBody(bounds: AABB, velocityX = 0, velocityY = 0, accelerationX = 0, accelerationY = 0): PhysicsBody {
+  return {
+    bounds,
+    velocity: { x: velocityX, y: velocityY },
+    acceleration: { x: accelerationX, y: accelerationY },
+  };
+}
+
+function box(x: number, y: number, width = 20, height = 20): AABB {
+  return { x, y, width, height };
+}
+
+describe('intersectsAABB', () => {
+  it('returns true for overlapping boxes', () => {
+    expect(intersectsAABB(box(0, 0, 10, 10), box(5, 5, 10, 10))).toBe(true);
+  });
+
+  it('returns false for separated boxes', () => {
+    expect(intersectsAABB(box(0, 0, 10, 10), box(20, 20, 5, 5))).toBe(false);
+  });
+
+  it('returns false when edges only touch', () => {
+    expect(intersectsAABB(box(0, 0, 10, 10), box(10, 0, 10, 10))).toBe(false);
+  });
+});
+
+describe('integration', () => {
+  it('applies acceleration and gravity', () => {
+    const engine = new PhysicsEngine();
+    const body = createBody(box(0, 0, 8, 8), 10, 20, 5, -10);
+
+    const integrated = engine.integrate(body, 2);
+
+    expect(integrated.velocity.x).toBeCloseTo(20);
+    expect(integrated.velocity.y).toBeCloseTo(1960);
+    expect(integrated.bounds.x).toBeCloseTo(40);
+    expect(integrated.bounds.y).toBeCloseTo(3920);
+  });
+
+  it('can integrate without gravity', () => {
+    const engine = new PhysicsEngine();
+    const body = createBody(box(2, 3, 8, 8), 1, 2, 3, 4);
+
+    const integrated = engine.integrate(body, 1, false);
+
+    expect(integrated.velocity.x).toBeCloseTo(4);
+    expect(integrated.velocity.y).toBeCloseTo(6);
+    expect(integrated.bounds.x).toBeCloseTo(6);
+    expect(integrated.bounds.y).toBeCloseTo(9);
+  });
+
+  it('clamps negative deltaSeconds to zero', () => {
+    const engine = new PhysicsEngine();
+    const body = createBody(box(7, 9, 8, 8), 3, 4, 5, 6);
+
+    const integrated = engine.integrate(body, -1);
+
+    expect(integrated.bounds).toEqual(body.bounds);
+    expect(integrated.velocity).toEqual(body.velocity);
+  });
+});
+
+describe('push-out and response helpers', () => {
+  it('pushes out along the smallest overlap by default', () => {
+    const engine = new PhysicsEngine();
+    const pushed = engine.pushOut(box(0, 0, 10, 10), box(8, 0, 10, 10));
+
+    expect(pushed.bounds.x).toBeCloseTo(-2);
+    expect(pushed.bounds.y).toBeCloseTo(0);
+    expect(pushed.side).toBe('right');
+  });
+
+  it('pushes out along preferred y axis', () => {
+    const engine = new PhysicsEngine();
+    const pushed = engine.pushOut(box(0, 0, 10, 10), box(0, 8, 10, 10), 'y');
+
+    expect(pushed.bounds.x).toBeCloseTo(0);
+    expect(pushed.bounds.y).toBeCloseTo(-2);
+    expect(pushed.side).toBe('bottom');
+  });
+
+  it('returns no correction for non-overlapping boxes', () => {
+    const engine = new PhysicsEngine();
+    const pushed = engine.pushOut(box(0, 0, 10, 10), box(30, 0, 10, 10));
+
+    expect(pushed.side).toBeNull();
+    expect(pushed.correction).toEqual({ x: 0, y: 0 });
+  });
+
+  it('landing response zeroes downward velocity', () => {
+    const engine = new PhysicsEngine();
+    expect(engine.applyLandingResponse({ x: 4, y: 15 })).toEqual({ x: 4, y: 0 });
+  });
+
+  it('landing response preserves upward velocity', () => {
+    const engine = new PhysicsEngine();
+    expect(engine.applyLandingResponse({ x: 4, y: -15 })).toEqual({ x: 4, y: -15 });
+  });
+
+  it('wall contact response zeroes velocity into left wall', () => {
+    const engine = new PhysicsEngine();
+    expect(engine.applyWallContactResponse({ x: -10, y: 7 }, 'left')).toEqual({ x: 0, y: 7 });
+  });
+
+  it('wall contact response keeps velocity moving away from left wall', () => {
+    const engine = new PhysicsEngine();
+    expect(engine.applyWallContactResponse({ x: 10, y: 7 }, 'left')).toEqual({ x: 10, y: 7 });
+  });
+
+  it('ceiling bonk response zeroes upward velocity', () => {
+    const engine = new PhysicsEngine();
+    expect(engine.applyCeilingBonkResponse({ x: 1, y: -9 })).toEqual({ x: 1, y: 0 });
+  });
+
+  it('ceiling bonk response keeps downward velocity', () => {
+    const engine = new PhysicsEngine();
+    expect(engine.applyCeilingBonkResponse({ x: 1, y: 9 })).toEqual({ x: 1, y: 9 });
+  });
+});
+
+describe('tile collision resolution', () => {
+  it('lands on a solid tile when falling', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    const result = engine.resolvePlayerTileCollisions(createBody(box(34, 0), 0, 100), tiles, 0.2);
+
+    expect(result.bounds.y).toBeCloseTo(TILE_SIZE - 20);
+    expect(result.velocity.y).toBe(0);
+    expect(result.landed).toBe(true);
+    expect(result.grounded).toBe(true);
+    expect(result.contacts.some((contact) => contact.side === 'bottom' && contact.tileType === 'solid')).toBe(true);
+  });
+
+  it('ceiling bonks against a solid tile', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    const result = engine.resolvePlayerTileCollisions(createBody(box(34, 70), 0, -600), tiles, 0.1);
+
+    expect(result.bounds.y).toBeCloseTo(TILE_SIZE * 2);
+    expect(result.velocity.y).toBe(0);
+    expect(result.ceilingBonk).toBe(true);
+    expect(result.contacts.some((contact) => contact.side === 'top')).toBe(true);
+  });
+
+  it('stops at a solid wall on the right', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 2, 1, 'solid');
+
+    const engine = new PhysicsEngine({ gravity: 0 });
+    const result = engine.resolvePlayerTileCollisions(createBody(box(40, 36), 300, 0), tiles, 0.1);
+
+    expect(result.bounds.x).toBeCloseTo(TILE_SIZE * 2 - 20);
+    expect(result.velocity.x).toBe(0);
+    expect(result.wallContact.right).toBe(true);
+  });
+
+  it('stops at a solid wall on the left', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine({ gravity: 0 });
+    const result = engine.resolvePlayerTileCollisions(createBody(box(70, 36), -300, 0), tiles, 0.1);
+
+    expect(result.bounds.x).toBeCloseTo(TILE_SIZE * 2);
+    expect(result.velocity.x).toBe(0);
+    expect(result.wallContact.left).toBe(true);
+  });
+
+  it('does not collide with empty tiles', () => {
+    const tiles = createTiles(4, 4);
+
+    const engine = new PhysicsEngine({ gravity: 0 });
+    const result = engine.resolvePlayerTileCollisions(createBody(box(10, 10), 30, 0), tiles, 0.2);
+
+    expect(result.bounds.x).toBeCloseTo(16);
+    expect(result.contacts).toHaveLength(0);
+    expect(result.wallContact.left).toBe(false);
+    expect(result.wallContact.right).toBe(false);
+  });
+
+  it('allows moving upward through one-way platforms', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'oneWay');
+
+    const engine = new PhysicsEngine();
+    const result = engine.resolvePlayerTileCollisions(createBody(box(34, 50), 0, -300), tiles, 0.1);
+
+    expect(result.bounds.y).toBeLessThan(50);
+    expect(result.velocity.y).toBeCloseTo(-300 + GRAVITY * 0.1);
+    expect(result.ceilingBonk).toBe(false);
+    expect(result.contacts.some((contact) => contact.tileType === 'oneWay')).toBe(false);
+  });
+
+  it('lands on one-way platforms from above', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'oneWay');
+
+    const engine = new PhysicsEngine();
+    const result = engine.resolvePlayerTileCollisions(createBody(box(34, 0), 0, 150), tiles, 0.2);
+
+    expect(result.bounds.y).toBeCloseTo(TILE_SIZE - 20);
+    expect(result.velocity.y).toBe(0);
+    expect(result.landed).toBe(true);
+    expect(result.contacts.some((contact) => contact.tileType === 'oneWay' && contact.side === 'bottom')).toBe(true);
+  });
+
+  it('does not block horizontal movement against one-way platforms', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 2, 1, 'oneWay');
+
+    const engine = new PhysicsEngine({ gravity: 0 });
+    const result = engine.resolvePlayerTileCollisions(createBody(box(40, 36), 300, 0), tiles, 0.1);
+
+    expect(result.bounds.x).toBeCloseTo(70);
+    expect(result.velocity.x).toBe(300);
+    expect(result.wallContact.right).toBe(false);
+  });
+
+  it('pushes out when spawned overlapping a solid tile', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine({ gravity: 0 });
+    const result = engine.resolvePlayerTileCollisions(createBody(box(40, 40, 30, 30)), tiles, 0);
+
+    const tile = box(TILE_SIZE, TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    expect(intersectsAABB(result.bounds, tile)).toBe(false);
+  });
+
+  it('reports not grounded while airborne', () => {
+    const engine = new PhysicsEngine();
+    const tiles = createTiles(4, 4);
+
+    expect(engine.checkGrounded(box(20, 0), tiles)).toBe(false);
+  });
+});
+
+describe('ground and wall checks', () => {
+  it('checkGrounded detects solid ground', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    expect(engine.checkGrounded(box(34, 12), tiles)).toBe(true);
+  });
+
+  it('checkGrounded detects one-way ground from above', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'oneWay');
+
+    const engine = new PhysicsEngine();
+    expect(engine.checkGrounded(box(34, 12), tiles)).toBe(true);
+  });
+
+  it('checkGrounded ignores one-way platform when below it', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'oneWay');
+
+    const engine = new PhysicsEngine();
+    expect(engine.checkGrounded(box(34, 40), tiles)).toBe(false);
+  });
+
+  it('isGrounded mirrors checkGrounded', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    expect(engine.isGrounded(box(34, 12), tiles)).toBe(true);
+  });
+
+  it('checkWallContacts detects a solid wall on the left', () => {
+    const tiles = createTiles(4, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    const contacts = engine.checkWallContacts(box(64, 32), tiles);
+
+    expect(contacts.left).toBe(true);
+    expect(contacts.right).toBe(false);
+  });
+
+  it('checkWallContacts detects a solid wall on the right', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 2, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    const contacts = engine.checkWallContacts(box(44, 32), tiles);
+
+    expect(contacts.left).toBe(false);
+    expect(contacts.right).toBe(true);
+  });
+
+  it('checkWallContacts ignores one-way tiles as walls', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 2, 1, 'oneWay');
+
+    const engine = new PhysicsEngine();
+    const contacts = engine.checkWallContacts(box(44, 32), tiles);
+
+    expect(contacts.right).toBe(false);
+  });
+
+  it('getWallContacts mirrors checkWallContacts', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 2, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+    const contacts = engine.getWallContacts(box(44, 32), tiles);
+
+    expect(contacts.right).toBe(true);
+  });
+});
+
+describe('entity collision detection', () => {
+  it('detectPlayerEnemyCollisions returns hit indices', () => {
+    const engine = new PhysicsEngine();
+    const player = box(0, 0, 12, 12);
+    const enemies = [box(2, 2, 12, 12), box(40, 40, 12, 12), box(6, 0, 12, 12)];
+
+    expect(engine.detectPlayerEnemyCollisions(player, enemies)).toEqual([0, 2]);
+  });
+
+  it('detectPlayerEnemyCollisions returns an empty array when no enemies overlap', () => {
+    const engine = new PhysicsEngine();
+
+    expect(engine.detectPlayerEnemyCollisions(box(0, 0, 10, 10), [box(20, 20, 5, 5)])).toEqual([]);
+  });
+
+  it('detectAttacksVsEnemies returns all overlapping pairs', () => {
+    const engine = new PhysicsEngine();
+    const attacks = [box(0, 0, 10, 10), box(20, 0, 10, 10)];
+    const enemies = [box(5, 0, 10, 10), box(20, 0, 10, 10)];
+
+    expect(engine.detectAttacksVsEnemies(attacks, enemies)).toEqual([
+      { sourceIndex: 0, targetIndex: 0 },
+      { sourceIndex: 1, targetIndex: 1 },
+    ]);
+  });
+
+  it('detectEnemyAttacksVsPlayer returns hit attack indices', () => {
+    const engine = new PhysicsEngine();
+    const enemyAttacks = [box(0, 0, 8, 8), box(40, 40, 8, 8), box(4, 4, 2, 2)];
+
+    expect(engine.detectEnemyAttacksVsPlayer(enemyAttacks, box(0, 0, 10, 10))).toEqual([0, 2]);
+  });
+});
+
+describe('player step', () => {
+  it('returns integrated player state plus all collision channels', () => {
+    const tiles = createTiles(5, 4);
+    setTile(tiles, 1, 1, 'solid');
+
+    const engine = new PhysicsEngine();
+
+    const result = engine.stepPlayer({
+      body: createBody(box(34, 0), 0, 100),
+      tiles,
+      deltaSeconds: 0.2,
+      enemies: [box(34, 12, 20, 20), box(90, 12, 20, 20)],
+      playerAttacks: [box(90, 12, 10, 10), box(0, 0, 5, 5)],
+      enemyAttacks: [box(34, 12, 6, 6), box(300, 300, 5, 5)],
+    });
+
+    expect(result.body.bounds.y).toBeCloseTo(TILE_SIZE - 20);
+    expect(result.tile.landed).toBe(true);
+    expect(result.playerEnemyCollisions).toEqual([0]);
+    expect(result.attackEnemyCollisions).toEqual([{ sourceIndex: 0, targetIndex: 1 }]);
+    expect(result.enemyAttackCollisions).toEqual([0]);
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Preparing to run tests**
+codex
+I’ve written the test suite (38 tests) and I’m running `npm test` now to validate compilation and behavior. If anything fails, I’ll patch it immediately.
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 850ms:
+
+> gale-fifth-sun@0.0.0 test
+> vitest run
+
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 22ms
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 23ms
+ ❯ tests/physics/physics-engine.test.ts (38 tests | 1 failed) 22ms
+     ✓ returns true for overlapping boxes 1ms
+     ✓ returns false for separated boxes 0ms
+     ✓ returns false when edges only touch 0ms
+     ✓ applies acceleration and gravity 1ms
+     ✓ can integrate without gravity 0ms
+     ✓ clamps negative deltaSeconds to zero 1ms
+     ✓ pushes out along the smallest overlap by default 0ms
+     ✓ pushes out along preferred y axis 0ms
+     ✓ returns no correction for non-overlapping boxes 0ms
+     ✓ landing response zeroes downward velocity 0ms
+
+thinking
+**Refining vertical collision detection**
+codex
+I found one failing case: high-speed downward motion could pass through a `oneWay` tile in a single frame because vertical checks only looked for final-frame overlap. I’m patching vertical collision logic to also catch sweep crossings (top/bottom crossing), which fixes tunneling for one-way and solid ceilings/floors.
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -375,3 +375,7 @@
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+@@ -592,2 +596,32 @@
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+apply_patch(auto_approved=true) exited 0 in 15ms:
+Success. Updated the following files:
+M src/physics/engine.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Running tests**
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 1.04s:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 22ms
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 23ms
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 32ms
+ ❯ tests/input/actions.test.ts (9 tests | 1 failed) 11ms
+     ✓ maps WASD keys to directional actions 2ms
+     ✓ maps arrow keys to directional actions 0ms
+     ✓ maps jump on W and space keys 0ms
+     ✓ maps attack keys including key code aliases 0ms
+     ✓ maps parry keys 0ms
+     ✓ maps dash keys including shift 0ms
+     ✓ supports keyup via applyKeyboardEvent 0ms
+     ✓ calculates just-pressed actions from snapshots 0ms
+     × normalizes space token variants to space 6ms
+ ❯ tests/input/buffer.test.ts (6 tests | 2 failed) 12ms
+     ✓ stores only the last 10 frames by default 2ms
+     ✓ returns the latest frame snapshot 0ms
+     ✓ detects held actions in recent frames 0ms
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Running targeted physics tests**
+codex
+Physics tests are now passing, but full-suite runs show unrelated pre-existing input test failures outside `src/physics/`. I’ll run the physics suite in isolation to confirm our module is green end-to-end.
+exec
+/bin/bash -lc 'npx vitest run tests/physics/physics-engine.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 895ms:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 16ms
+
+ Test Files  1 passed (1)
+      Tests  38 passed (38)
+   Start at  18:48:01
+   Duration  299ms (transform 124ms, setup 0ms, import 147ms, tests 16ms, environment 0ms)
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Running TypeScript compilation check**
+exec
+/bin/bash -lc 'npx tsc --noEmit' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 2 in 2.04s:
+src/input/buffer.ts(49,32): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+src/input/buffer.ts(95,32): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+tests/input/buffer.test.ts(35,19): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Checking changed files**
+exec
+/bin/bash -lc 'git status --short' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "git diff -- src/physics/index.ts src/physics/engine.ts tests/physics/physics-engine.test.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 128 in 50ms:
+fatal: not a git repository (or any of the parent directories): .git
+ succeeded in 51ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1,param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1,param2>...]
+                          synonym for --dirstat=files,param1,param2...
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Checking created files**
+exec
+/bin/bash -lc 'ls -la src/physics tests/physics' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'wc -l src/physics/engine.ts src/physics/index.ts tests/physics/physics-engine.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg -n \"describe\\(|it\\(\" tests/physics/physics-engine.test.ts | tail -n +1" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg -n "export class PhysicsEngine|resolvePlayerTileCollisions|detectAttacksVsEnemies|stepPlayer|checkGrounded|checkWallContacts" src/physics/engine.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+  694 src/physics/engine.ts
+   18 src/physics/index.ts
+  388 tests/physics/physics-engine.test.ts
+ 1100 total
+ succeeded in 51ms:
+src/physics:
+total 32
+drwxrwxr-x 2 geni geni  4096 Feb 23 18:46 .
+drwxrwxr-x 7 geni geni  4096 Feb 23 18:45 ..
+-rw-rw-r-- 1 geni geni 19100 Feb 23 18:47 engine.ts
+-rw-rw-r-- 1 geni geni   298 Feb 23 18:46 index.ts
+
+tests/physics:
+total 24
+drwxrwxr-x 2 geni geni  4096 Feb 23 18:47 .
+drwxrwxr-x 6 geni geni  4096 Feb 23 18:46 ..
+-rw-rw-r-- 1 geni geni 13642 Feb 23 18:47 physics-engine.test.ts
+ succeeded in 51ms:
+158:export class PhysicsEngine {
+282:  resolvePlayerTileCollisions(
+445:    const probeWalls = this.checkWallContacts(verticalBounds, tiles);
+451:    const grounded = landed || this.checkGrounded(verticalBounds, tiles);
+464:  checkGrounded(bounds: AABB, tiles: TileType[][]): boolean {
+494:    return this.checkGrounded(bounds, tiles);
+497:  checkWallContacts(bounds: AABB, tiles: TileType[][]): WallContacts {
+521:    return this.checkWallContacts(bounds, tiles);
+536:  detectAttacksVsEnemies(attacks: readonly AABB[], enemies: readonly AABB[]): PairCollision[] {
+562:  stepPlayer(input: PlayerStepInput): PlayerStepResult {
+563:    const tile = this.resolvePlayerTileCollisions(input.body, input.tiles, input.deltaSeconds);
+578:      attackEnemyCollisions: this.detectAttacksVsEnemies(playerAttacks, enemies),
+ succeeded in 51ms:
+27:describe('intersectsAABB', () => {
+28:  it('returns true for overlapping boxes', () => {
+32:  it('returns false for separated boxes', () => {
+36:  it('returns false when edges only touch', () => {
+41:describe('integration', () => {
+42:  it('applies acceleration and gravity', () => {
+54:  it('can integrate without gravity', () => {
+66:  it('clamps negative deltaSeconds to zero', () => {
+77:describe('push-out and response helpers', () => {
+78:  it('pushes out along the smallest overlap by default', () => {
+87:  it('pushes out along preferred y axis', () => {
+96:  it('returns no correction for non-overlapping boxes', () => {
+104:  it('landing response zeroes downward velocity', () => {
+109:  it('landing response preserves upward velocity', () => {
+114:  it('wall contact response zeroes velocity into left wall', () => {
+119:  it('wall contact response keeps velocity moving away from left wall', () => {
+124:  it('ceiling bonk response zeroes upward velocity', () => {
+129:  it('ceiling bonk response keeps downward velocity', () => {
+135:describe('tile collision resolution', () => {
+136:  it('lands on a solid tile when falling', () => {
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Verifying collision logic and test outcomes**
+exec
+/bin/bash -lc "nl -ba src/physics/engine.ts | sed -n '1,220p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/physics/engine.ts | sed -n '220,520p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/physics/engine.ts | sed -n '520,760p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/physics/index.ts | sed -n '1,120p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/physics/physics-engine.test.ts | sed -n '220,440p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+     1	import { GRAVITY, TILE_SIZE } from '../shared/constants';
+     2	import type { AABB, TileType, Vector2 } from '../shared/types';
+     3	
+     4	export type CollisionSide = 'left' | 'right' | 'top' | 'bottom';
+     5	export type CollisionAxis = 'x' | 'y';
+     6	
+     7	type CollidableTileType = Extract<TileType, 'solid' | 'oneWay'>;
+     8	
+     9	const DEFAULT_EPSILON = 0.001;
+    10	const PROBE_DEPTH = 1;
+    11	const SOLID_TILE_TYPES: readonly CollidableTileType[] = ['solid'];
+    12	const PLAYER_TILE_TYPES: readonly CollidableTileType[] = ['solid', 'oneWay'];
+    13	
+    14	export interface PhysicsConfig {
+    15	  gravity: number;
+    16	  tileSize: number;
+    17	  epsilon: number;
+    18	}
+    19	
+    20	export interface PhysicsBody {
+exec
+/bin/bash -lc "nl -ba tests/physics/physics-engine.test.ts | sed -n '1,220p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+   220	        height: dynamicBody.height,
+   221	      };
+   222	
+   223	      return {
+   224	        bounds: corrected,
+   225	        side: xCorrection < 0 ? 'right' : 'left',
+   226	        correction: {
+   227	          x: xCorrection,
+   228	          y: 0,
+   229	        },
+   230	      };
+   231	    }
+   232	
+   233	    const corrected = {
+   234	      x: dynamicBody.x,
+   235	      y: dynamicBody.y + yCorrection,
+   236	      width: dynamicBody.width,
+   237	      height: dynamicBody.height,
+   238	    };
+   239	
+ succeeded in 51ms:
+   520	  getWallContacts(bounds: AABB, tiles: TileType[][]): WallContacts {
+   521	    return this.checkWallContacts(bounds, tiles);
+   522	  }
+   523	
+   524	  detectPlayerEnemyCollisions(player: AABB, enemies: readonly AABB[]): number[] {
+   525	    const hits: number[] = [];
+   526	
+   527	    for (let enemyIndex = 0; enemyIndex < enemies.length; enemyIndex += 1) {
+   528	      if (intersectsAABB(player, enemies[enemyIndex])) {
+   529	        hits.push(enemyIndex);
+   530	      }
+   531	    }
+   532	
+   533	    return hits;
+   534	  }
+   535	
+   536	  detectAttacksVsEnemies(attacks: readonly AABB[], enemies: readonly AABB[]): PairCollision[] {
+   537	    const collisions: PairCollision[] = [];
+   538	
+   539	    for (let attackIndex = 0; attackIndex < attacks.length; attackIndex += 1) {
+ succeeded in 51ms:
+     1	export {
+     2	  PhysicsEngine,
+     3	  intersectsAABB,
+     4	} from './engine';
+     5	
+     6	export type {
+     7	  CollisionAxis,
+     8	  CollisionSide,
+     9	  PairCollision,
+    10	  PhysicsBody,
+    11	  PhysicsConfig,
+    12	  PlayerStepInput,
+    13	  PlayerStepResult,
+    14	  PlayerTileCollisionResult,
+    15	  PushOutResult,
+    16	  TileCollision,
+    17	  WallContacts,
+    18	} from './engine';
+ succeeded in 51ms:
+   220	    expect(result.velocity.y).toBe(0);
+   221	    expect(result.landed).toBe(true);
+   222	    expect(result.contacts.some((contact) => contact.tileType === 'oneWay' && contact.side === 'bottom')).toBe(true);
+   223	  });
+   224	
+   225	  it('does not block horizontal movement against one-way platforms', () => {
+   226	    const tiles = createTiles(5, 4);
+   227	    setTile(tiles, 2, 1, 'oneWay');
+   228	
+   229	    const engine = new PhysicsEngine({ gravity: 0 });
+   230	    const result = engine.resolvePlayerTileCollisions(createBody(box(40, 36), 300, 0), tiles, 0.1);
+   231	
+   232	    expect(result.bounds.x).toBeCloseTo(70);
+   233	    expect(result.velocity.x).toBe(300);
+   234	    expect(result.wallContact.right).toBe(false);
+   235	  });
+   236	
+   237	  it('pushes out when spawned overlapping a solid tile', () => {
+   238	    const tiles = createTiles(4, 4);
+   239	    setTile(tiles, 1, 1, 'solid');
+ succeeded in 51ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	
+     3	import { GRAVITY, TILE_SIZE } from '../../src/shared/constants';
+     4	import type { AABB, TileType } from '../../src/shared/types';
+     5	import { PhysicsEngine, intersectsAABB, type PhysicsBody } from '../../src/physics';
+     6	
+     7	function createTiles(width = 6, height = 6, fill: TileType = 'empty'): TileType[][] {
+     8	  return Array.from({ length: height }, () => Array.from({ length: width }, () => fill));
+     9	}
+    10	
+    11	function setTile(tiles: TileType[][], tileX: number, tileY: number, type: TileType): void {
+    12	  tiles[tileY][tileX] = type;
+    13	}
+    14	
+    15	function createBody(bounds: AABB, velocityX = 0, velocityY = 0, accelerationX = 0, accelerationY = 0): PhysicsBody {
+    16	  return {
+    17	    bounds,
+    18	    velocity: { x: velocityX, y: velocityY },
+    19	    acceleration: { x: accelerationX, y: accelerationY },
+    20	  };
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+
+thinking
+**Crafting final implementation summary**
+codex
+Implemented the physics engine and tests end-to-end.
+
+**What I added**
+1. Main AABB physics engine with gravity, acceleration/velocity integration, push-out, landing, wall contact, and ceiling bonk responses in [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L158).
+2. Tile collision resolution for `solid` and `oneWay` platforms (including sweep-style crossing checks to prevent falling through one-way platforms at higher speed) in [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L282).
+3. Ground and wall probe checks for wall slide/jump logic in [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L464) and [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L497).
+4. Collision detection APIs for:
+   - player↔enemies: [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L524)
+   - attacks↔enemies: [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L536)
+   - enemy attacks↔player: [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L550)
+5. Public exports from [src/physics/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/index.ts#L1).
+6. 38 Vitest unit tests in [tests/physics/physics-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/physics/physics-engine.test.ts#L1).
+
+**Validation**
+1. `npx vitest run tests/physics/physics-engine.test.ts` passed (`38 passed`).
+2. `npm test` currently fails due pre-existing non-physics failures in `tests/input/*`.
+3. `npx tsc --noEmit` currently fails due pre-existing `Array.prototype.at` usage in `src/input/buffer.ts` / `tests/input/buffer.test.ts` with `ES2020` lib target.
+
+If you want, I can next add a tiny usage example wrapper for game-loop integration (calling `stepPlayer` each frame).
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+index bc473cccfe50436e43fb7d8baf0239dce20f06ac..50498144634ee3a088d4c054c1b7d2987be4e874
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts
+@@ -373,7 +373,11 @@
+     sortTileCells(verticalTiles, 'y', velocity.y);
+ 
+     for (const tile of verticalTiles) {
+-      if (!intersectsAABB(verticalBounds, tile.bounds)) {
++      const intersects = intersectsAABB(verticalBounds, tile.bounds);
++      const crossesTileTop = this.crossesTileTop(previousBounds, verticalBounds, tile.bounds);
++      const crossesTileBottom = this.crossesTileBottom(previousBounds, verticalBounds, tile.bounds);
++
++      if (!intersects && !crossesTileTop && !crossesTileBottom) {
+         continue;
+       }
+ 
+@@ -590,6 +594,36 @@
+     );
+   }
+ 
++  private crossesTileTop(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousFeet = previousBounds.y + previousBounds.height;
++    const currentFeet = currentBounds.y + currentBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousFeet <= tileBounds.y + this.config.epsilon
++      && currentFeet >= tileBounds.y
++    );
++  }
++
++  private crossesTileBottom(previousBounds: AABB, currentBounds: AABB, tileBounds: AABB): boolean {
++    const previousHead = previousBounds.y;
++    const currentHead = currentBounds.y;
++    const tileBottom = tileBounds.y + tileBounds.height;
++
++    return (
++      this.overlapsHorizontally(currentBounds, tileBounds)
++      && previousHead >= tileBottom - this.config.epsilon
++      && currentHead <= tileBottom
++    );
++  }
++
++  private overlapsHorizontally(first: AABB, second: AABB): boolean {
++    return (
++      first.x < second.x + second.width - this.config.epsilon
++      && first.x + first.width > second.x + this.config.epsilon
++    );
++  }
++
+   private probeSolidAt(probe: AABB, tiles: TileType[][]): boolean {
+     const candidates = this.collectTiles(probe, tiles, SOLID_TILE_TYPES);
+ 
+
+tokens used
+144,345
+Implemented the physics engine and tests end-to-end.
+
+**What I added**
+1. Main AABB physics engine with gravity, acceleration/velocity integration, push-out, landing, wall contact, and ceiling bonk responses in [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L158).
+2. Tile collision resolution for `solid` and `oneWay` platforms (including sweep-style crossing checks to prevent falling through one-way platforms at higher speed) in [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L282).
+3. Ground and wall probe checks for wall slide/jump logic in [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L464) and [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L497).
+4. Collision detection APIs for:
+   - player↔enemies: [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L524)
+   - attacks↔enemies: [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L536)
+   - enemy attacks↔player: [src/physics/engine.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/engine.ts#L550)
+5. Public exports from [src/physics/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/physics/index.ts#L1).
+6. 38 Vitest unit tests in [tests/physics/physics-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/physics/physics-engine.test.ts#L1).
+
+**Validation**
+1. `npx vitest run tests/physics/physics-engine.test.ts` passed (`38 passed`).
+2. `npm test` currently fails due pre-existing non-physics failures in `tests/input/*`.
+3. `npx tsc --noEmit` currently fails due pre-existing `Array.prototype.at` usage in `src/input/buffer.ts` / `tests/input/buffer.test.ts` with `ES2020` lib target.
+
+If you want, I can next add a tiny usage example wrapper for game-loop integration (calling `stepPlayer` each frame).

@@ -1,0 +1,1882 @@
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce9-f65e-7e42-b54e-605217b8182d
+--------
+user
+Objective: Implement Rooms & Progression for "Gale of the Fifth Sun".
+
+You own the `src/levels/` directory.
+
+Core requirements:
+1. Import from `src/shared/types.ts` and `src/shared/constants.ts`.
+2. Define the 7 interconnected rooms (RoomId): `awakening`, `flowerBridge`, `waterfallClimb`, `shrine`, `canopyCrossing`, `templeApproach`, `bossArena`.
+3. Create Tile grids (TileType[][]) with basic layouts for each room and `enemyId` spawn points.
+4. Room transition system (connecting exits to entry positions).
+5. Artifact placement: `ehecatlMaskFragment` in `shrine` (Room 4).
+6. Ability gate logic (dash required for Room 2->5).
+7. Save system: serialize/deserialize player progress (GameProgress).
+8. Dialogue triggers (who says what in which room).
+9. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+10. Write at least 25 unit tests using Vitest in `tests/levels/`.
+
+Export the main level definition and progress logic from `src/levels/index.ts`.
+deprecated: `collab` is deprecated. Use `[features].multi_agent` instead.
+  Enable it with `--enable multi_agent` or `[features].multi_agent` in config.toml. See https://github.com/openai/codex/blob/main/docs/config.md#feature-flags for details.
+mcp: memory starting
+mcp: shellui starting
+mcp: codex_apps starting
+mcp: codex_apps ready
+mcp: shellui ready
+mcp: memory ready
+mcp startup: ready: codex_apps, shellui, memory
+
+thinking
+**Confirming initial inspection plan**
+codex
+I’ll implement the full `src/levels` module end-to-end with pure TypeScript and add a comprehensive Vitest suite in `tests/levels/`. First I’m going to inspect the existing shared types/constants and current test setup so we can wire this into the project cleanly.
+
+thinking
+**Inspecting file tree**
+exec
+/bin/bash -lc 'pwd && ls -la && rg --files' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+Total output lines: 3318
+
+/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+total 652
+drwxrwxr-x  7 geni geni   4096 Feb 23 18:51 .
+drwxrwxr-x  4 geni geni   4096 Feb 23 18:32 ..
+-rw-rw-r--  1 geni geni    405 Feb 23 18:50 MANIFEST.md
+drwxrwxr-x  3 geni geni   4096 Feb 23 18:50 dist
+drwxrwxr-x  3 geni geni   4096 Feb 23 18:32 docs
+-rw-rw-r--  1 geni geni    912 Feb 23 18:33 gale-beat-obj.txt
+-rw-rw-r--  1 geni geni 192913 Feb 23 18:45 gale-beat.log
+-rw-rw-r--  1 geni geni   1012 Feb 23 18:33 gale-combat-obj.txt
+-rw-rw-r--  1 geni geni  66317 Feb 23 18:47 gale-combat.log
+-rw-rw-r--  1 geni geni   1380 Feb 23 18:50 gale-enemies-obj.txt
+-rw-rw-r--  1 geni geni   2130 Feb 23 18:51 gale-enemies.log
+-rw-rw-r--  1 geni geni    981 Feb 23 18:33 gale-input-obj.txt
+-rw-rw-r--  1 geni geni 152754 Feb 23 18:50 gale-input.log
+-rw-rw-r--  1 geni geni    969 Feb 23 18:50 gale-levels-obj.txt
+-rw-rw-r--  1 geni geni   2077 Feb 23 18:51 gale-levels.log
+-rw-rw-r--  1 geni geni    885 Feb 23 18:33 gale-physics-obj.txt
+
+thinking
+**Planning targeted file inspection**
+codex
+I found the repo layout and confirmed `src/` plus `tests/` are present. Next I’m reading `src/shared/types.ts`, `src/shared/constants.ts`, and the current `src/levels/` files so the new logic matches existing contracts exactly.
+exec
+/bin/bash -lc 'ls -la src && ls -la src/shared && ls -la src/levels && ls -la tests && ls -la tests/levels' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/shared/types.ts && sed -n '1,260p' src/shared/constants.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg -n "RoomId|TileType|GameProgress|ehecatlMaskFragment|levels" src tests' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 2 in 50ms:
+total 32
+drwxrwxr-x 7 geni geni 4096 Feb 23 18:45 .
+drwxrwxr-x 7 geni geni 4096 Feb 23 18:51 ..
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:44 beat
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:45 combat
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:47 input
+-rw-rw-r-- 1 geni geni   77 Feb 23 18:34 main.ts
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:46 physics
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:33 shared
+total 16
+drwxrwxr-x 2 geni geni 4096 Feb 23 18:33 .
+drwxrwxr-x 7 geni geni 4096 Feb 23 18:45 ..
+-rw-rw-r-- 1 geni geni 1315 Feb 23 18:33 constants.ts
+-rw-rw-r-- 1 geni geni 2853 Feb 23 18:33 types.ts
+ls: cannot access 'src/levels': No such file or directory
+ succeeded in 51ms:
+export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+
+export type TimingRating = 'perfect' | 'close' | 'miss';
+
+export interface BeatEvent {
+  beatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+  timestamp: number;
+}
+
+export interface TimingResult {
+  rating: TimingRating;
+  offsetMs: number;
+}
+
+export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+
+export interface DamageEvent {
+  source: string;
+  target: string;
+ succeeded in 51ms:
+src/shared/types.ts:46:export type RoomId = 'awakening' | 'flowerBridge' | 'waterfallClimb' | 'shrine' | 'canopyCrossing' | 'templeApproach' | 'bossArena';
+src/shared/types.ts:48:export type TileType = 'empty' | 'solid' | 'oneWay' | 'spike' | 'water' | 'savePoint' | 'artifact' | 'bossDoor';
+src/shared/types.ts:51:  id: RoomId;
+src/shared/types.ts:52:  tiles: TileType[][]; // [y][x]
+src/shared/types.ts:54:  transitions: { x: number; y: number; width: number; height: number; toRoom: RoomId; toX: number; toY: number }[];
+src/shared/types.ts:59:export type Artifact = 'ehecatlMaskFragment';
+src/shared/types.ts:62:export interface GameProgress {
+src/shared/types.ts:63:  currentRoom: RoomId;
+src/shared/types.ts:67:  savePoints: RoomId[];
+tests/physics/physics-engine.test.ts:4:import type { AABB, TileType } from '../../src/shared/types';
+tests/physics/physics-engine.test.ts:7:function createTiles(width = 6, height = 6, fill: TileType = 'empty'): TileType[][] {
+tests/physics/physics-engine.test.ts:11:function setTile(tiles: TileType[][], tileX: number, tileY: number, type: TileType): void {
+src/physics/engine.ts:2:import type { AABB, TileType, Vector2 } from '../shared/types';
+src/physics/engine.ts:7:type CollidableTileType = Extract<TileType, 'solid' | 'oneWay'>;
+src/physics/engine.ts:11:const SOLID_TILE_TYPES: readonly CollidableTileType[] = ['solid'];
+src/physics/engine.ts:12:const PLAYER_TILE_TYPES: readonly CollidableTileType[] = ['solid', 'oneWay'];
+src/physics/engine.ts:34:  tileType: CollidableTileType;
+src/physics/engine.ts:61:  tiles: TileType[][];
+src/physics/engine.ts:79:  type: CollidableTileType;
+src/physics/engine.ts:122:function isCollidableTileType(tile: TileType): tile is CollidableTileType {
+
+thinking
+**Planning test setup inspection**
+codex
+`src/levels/` does not exist yet, so we’ll be creating it from scratch. I’m now checking build/test conventions from existing modules and tests so the new files fit the project style and compile on first pass.
+exec
+/bin/bash -lc "sed -n '1,260p' src/physics/engine.ts && sed -n '1,260p' src/main.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "cat package.json && echo '---' && cat tsconfig.json && echo '---' && cat tsconfig.node.json" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' tests/physics/physics-engine.test.ts && sed -n '1,260p' tests/input/input-buffer.test.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+{"name":"gale-fifth-sun","private":true,"version":"0.0.0","type":"module","scripts":{"dev":"vite","build":"tsc && vite build","preview":"vite preview","test":"vitest run"},"dependencies":{"phaser":"^3.90.0"},"devDependencies":{"@types/node":"^25.3.0","typescript":"^5.9.3","vite":"^7.3.1","vitest":"^4.0.18"}}---
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+ succeeded in 51ms:
+import { GRAVITY, TILE_SIZE } from '../shared/constants';
+import type { AABB, TileType, Vector2 } from '../shared/types';
+
+export type CollisionSide = 'left' | 'right' | 'top' | 'bottom';
+export type CollisionAxis = 'x' | 'y';
+
+type CollidableTileType = Extract<TileType, 'solid' | 'oneWay'>;
+
+const DEFAULT_EPSILON = 0.001;
+const PROBE_DEPTH = 1;
+const SOLID_TILE_TYPES: readonly CollidableTileType[] = ['solid'];
+const PLAYER_TILE_TYPES: readonly CollidableTileType[] = ['solid', 'oneWay'];
+
+export interface PhysicsConfig {
+  gravity: number;
+  tileSize: number;
+  epsilon: number;
+}
+
+export interface PhysicsBody {
+ exited 2 in 51ms:
+import { describe, expect, it } from 'vitest';
+
+import { GRAVITY, TILE_SIZE } from '../../src/shared/constants';
+import type { AABB, TileType } from '../../src/shared/types';
+import { PhysicsEngine, intersectsAABB, type PhysicsBody } from '../../src/physics';
+
+function createTiles(width = 6, height = 6, fill: TileType = 'empty'): TileType[][] {
+  return Array.from({ length: height }, () => Array.from({ length: width }, () => fill));
+}
+
+function setTile(tiles: TileType[][], tileX: number, tileY: number, type: TileType): void {
+  tiles[tileY][tileX] = type;
+}
+
+function createBody(bounds: AABB, velocityX = 0, velocityY = 0, accelerationX = 0, accelerationY = 0): PhysicsBody {
+  return {
+    bounds,
+    velocity: { x: velocityX, y: velocityY },
+    acceleration: { x: accelerationX, y: accelerationY },
+  };
+
+thinking
+**Listing test directories**
+exec
+/bin/bash -lc 'find tests -maxdepth 2 -type f | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+tests/beat/BeatManager.test.ts
+tests/combat/combat-engine.test.ts
+tests/input/actions.test.ts
+tests/input/buffer.test.ts
+tests/input/combo.test.ts
+tests/input/stateMachine.test.ts
+tests/physics/physics-engine.test.ts
+
+thinking
+**Inspecting existing index exports**
+exec
+/bin/bash -lc 'find src -maxdepth 3 -type f | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+src/beat/BeatManager.ts
+src/beat/index.ts
+src/combat/index.ts
+src/input/actions.ts
+src/input/buffer.ts
+src/input/combo.ts
+src/input/index.ts
+src/input/stateMachine.ts
+src/main.ts
+src/physics/engine.ts
+src/physics/index.ts
+src/shared/constants.ts
+src/shared/types.ts
+
+thinking
+**Inspecting export patterns and test styles**
+codex
+I confirmed the test layout and naming conventions. I’m pulling a few existing module/index patterns now so `src/levels/index.ts` and the tests match the repo’s style and strict TypeScript settings.
+exec
+/bin/bash -lc "sed -n '1,260p' src/combat/index.ts && sed -n '1,340p' tests/combat/combat-engine.test.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/beat/index.ts && sed -n '1,260p' src/combat/index.ts && sed -n '1,260p' src/input/index.ts && sed -n '1,260p' src/physics/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,280p' tests/input/actions.test.ts && sed -n '1,280p' tests/input/buffer.test.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+export { BeatManager } from './BeatManager';
+export { default } from './BeatManager';
+export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_BONUS_COUNT,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_MISS,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+ succeeded in 51ms:
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_BONUS_COUNT,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_MISS,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+} from '../shared/constants';
+import type {
+  ComboState,
+ succeeded in 50ms:
+import { describe, expect, it } from 'vitest';
+import {
+  KeyboardInputMapper,
+  createEmptyActionState,
+  getJustPressedActions,
+  normalizeKeyToken,
+} from '../../src/input/index';
+
+describe('KeyboardInputMapper', () => {
+  it('maps WASD keys to directional actions', () => {
+    const mapper = new KeyboardInputMapper();
+
+    mapper.setKeyState('a', true);
+    mapper.setKeyState('d', true);
+    mapper.setKeyState('w', true);
+    mapper.setKeyState('s', true);
+
+    const state = mapper.getActionState();
+    expect(state.moveLeft).toBe(true);
+    expect(state.moveRight).toBe(true);
+
+thinking
+**Inspecting existing logs for objectives**
+codex
+I’ve got the coding style and test patterns now. I’m checking the existing `gale-levels-obj/log` artifacts for any established expectations, then I’ll implement the levels module and wire exports.
+exec
+/bin/bash -lc 'cat gale-levels-obj.txt' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat gale-levels.log' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat MANIFEST.md' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+Objective: Implement Rooms & Progression for "Gale of the Fifth Sun".
+
+You own the `src/levels/` directory.
+
+Core requirements:
+1. Import from `src/shared/types.ts` and `src/shared/constants.ts`.
+2. Define the 7 interconnected rooms (RoomId): `awakening`, `flowerBridge`, `waterfallClimb`, `shrine`, `canopyCrossing`, `templeApproach`, `bossArena`.
+3. Create Tile grids (TileType[][]) with basic layouts for each room and `enemyId` spawn points.
+4. Room transition system (connecting exits to entry positions).
+5. Artifact placement: `ehecatlMaskFragment` in `shrine` (Room 4).
+6. Ability gate logic (dash required for Room 2->5).
+7. Save system: serialize/deserialize player progress (GameProgress).
+8. Dialogue triggers (who says what in which room).
+9. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+10. Write at least 25 unit tests using Vitest in `tests/levels/`.
+
+Export the main level definition and progress logic from `src/levels/index.ts`.
+ succeeded in 50ms:
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce9-f65e-7e42-b54e-605217b8182d
+--------
+user
+Objective: Implement Rooms & Progression for "Gale of the Fifth Sun".
+
+You own the `src/levels/` directory.
+
+Core requirements:
+1. Import from `src/shared/types.ts` and `src/shared/constants.ts`.
+2. Define the 7 interconnected rooms (RoomId): `awakening`, `flowerBridge`, `waterfallClimb`, `shrine`, `canopyCrossing`, `templeApproach`, `bossArena`.
+3. Create Tile grids (TileType[][]) with basic layouts for each room and `enemyId` spawn points.
+ succeeded in 50ms:
+# Gale of the Fifth Sun — Build Manifest
+## Current Phase: 1
+## World: 1 — Xoxochitla
+
+### Phase 1 — Core: SUCCESS
+- Physics: 1 files, ~250 LOC, 38 tests
+- Input: 4 files, ~200 LOC, 43 tests
+- Beat: 2 files, ~100 LOC, 28 tests
+- Combat: 1 files, ~200 LOC, 54 tests
+- Build: PASS
+- All tests: 163/163
+
+### Phase 2 — Content: PENDING
+
+### Phase 3 — Presentation: PENDING
+
+### Integration: PENDING
+
+
+thinking
+**Outlining comprehensive level system design**
+thinking
+**Planning complete level module implementation**
+codex
+I have enough context and I’m ready to implement this in one pass. Plan:
+
+1. Create `src/levels/index.ts` with:
+- A typed room graph for all 7 `RoomId` rooms.
+- Tile grid builders and per-room layouts/spawns.
+- Transition lookup and transition-attempt logic.
+- Dash gate rule for `flowerBridge -> canopyCrossing`.
+- Artifact placement metadata for `ehecatlMaskFragment` in `shrine`.
+- Dialogue trigger definitions + query helpers.
+- Progress helpers (`createInitialProgress`, save-point updates).
+- Save serialization/deserialization with validation + normalization.
+
+2. Add `tests/levels/levels.test.ts` with 25+ Vitest cases covering:
+- Room structure/connectivity/layout invariants.
+- Transition detection + gate behavior.
+- Artifact and dialogue lookup behavior.
+- Progress save/restore round trips and invalid payload handling.
+
+3. Run `vitest` for the new suite, then full `npm test`, and fix anything failing.
+
+thinking
+**Planning detailed game level implementation**
+codex
+I’m starting the implementation now in `src/levels/index.ts`: defining the room graph, tile/spawn layouts, gates, artifact/dialogue metadata, and the full progress/save helpers. After that I’ll add the 25+ tests and run the suite.
+exec
+/bin/bash -lc "mkdir -p src/levels tests/levels && cat > src/levels/index.ts <<'EOF'
+import {
+  GALE_MAX_HP,
+  GALE_START_HP,
+  ROOM_MAX_HEIGHT,
+  ROOM_MAX_WIDTH,
+  TILE_SIZE,
+} from '../shared/constants';
+import type {
+  AbilityId,
+  Artifact,
+  DialogueSequence,
+  EnemyId,
+  GameProgress,
+  RoomDef,
+  RoomId,
+  TileType,
+} from '../shared/types';
+
+export type RoomTransition = RoomDef['transitions'][number];
+
+export interface ArtifactPlacement {
+  artifact: Artifact;
+  roomId: RoomId;
+  x: number;
+  y: number;
+}
+
+export interface TransitionGate {
+  fromRoom: RoomId;
+  toRoom: RoomId;
+  requiredAbility: AbilityId;
+}
+
+export interface DialogueTrigger {
+  id: string;
+  roomId: RoomId;
+  once: boolean;
+  lines: DialogueSequence;
+}
+
+export interface LevelDefinition {
+  startRoom: RoomId;
+  tileSize: number;
+  rooms: Record<RoomId, RoomDef>;
+  artifactPlacements: Record<Artifact, ArtifactPlacement>;
+  transitionGates: readonly TransitionGate[];
+  dialogueTriggers: readonly DialogueTrigger[];
+}
+
+export interface TransitionCheckResult {
+  transition: RoomTransition | null;
+  allowed: boolean;
+  requiredAbility: AbilityId | null;
+}
+
+export interface TransitionAttemptResult {
+  transitioned: boolean;
+  reason: 'noTransition' | 'missingAbility' | 'transitioned';
+  fromRoom: RoomId;
+  toRoom?: RoomId;
+  toX?: number;
+  toY?: number;
+  requiredAbility?: AbilityId;
+  progress: GameProgress;
+}
+
+const SAVE_VERSION = 1 as const;
+const DEFAULT_ROOM_WIDTH = 20;
+const DEFAULT_ROOM_HEIGHT = 12;
+
+const SIDE_EXIT_HEIGHT = 3;
+const SIDE_EXIT_Y = Math.floor((DEFAULT_ROOM_HEIGHT - SIDE_EXIT_HEIGHT) / 2);
+const CENTER_EXIT_WIDTH = 2;
+const CENTER_EXIT_X = Math.floor((DEFAULT_ROOM_WIDTH - CENTER_EXIT_WIDTH) / 2);
+
+export const ROOM_IDS = [
+  'awakening',
+  'flowerBridge',
+  'waterfallClimb',
+  'shrine',
+  'canopyCrossing',
+  'templeApproach',
+  'bossArena',
+] as const satisfies readonly RoomId[];
+
+const ROOM_ID_SET = new Set<RoomId>(ROOM_IDS);
+const ABILITY_IDS = ['windSlice', 'dash'] as const satisfies readonly AbilityId[];
+const ABILITY_ID_SET = new Set<AbilityId>(ABILITY_IDS);
+
+function transitionKey(fromRoom: RoomId, toRoom: RoomId): string {
+  return "'`${fromRoom}->${toRoom}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === '"'object' && value "'!== null && !Array.isArray(value);
+}
+
+function createTileGrid(width: number, height: number, fill: TileType = '"'empty'): TileType[][] {
+  return Array.from({ length: height }, () => Array.from({ length: width }, () => fill));
+}
+
+function cloneTileGrid(tiles: TileType[][]): TileType[][] {
+  return tiles.map((row) => [...row]);
+}
+
+function setTile(tiles: TileType[][], x: number, y: number, tile: TileType): void {
+  if (y < 0 || y >= tiles.length) {
+    return;
+  }
+
+  const row = tiles[y];
+  if (x < 0 || x >= row.length) {
+    return;
+  }
+
+  row[x] = tile;
+}
+
+function fillRect(
+  tiles: TileType[][],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  tile: TileType,
+): void {
+  for (let offsetY = 0; offsetY < height; offsetY += 1) {
+    for (let offsetX = 0; offsetX < width; offsetX += 1) {
+      setTile(tiles, x + offsetX, y + offsetY, tile);
+    }
+  }
+}
+
+function carveTransitionOpenings(tiles: TileType[][], transitions: readonly RoomTransition[]): void {
+  for (const transition of transitions) {
+    fillRect(tiles, transition.x, transition.y, transition.width, transition.height, 'empty');
+  }
+}
+
+function assertRoomDimensions(roomId: RoomId, width: number, height: number): void {
+  if (width <= 0 || height <= 0) {
+    throw new Error("'`Room "${roomId}" must have positive width and height.`);
+  }
+
+  if (width > ROOM_MAX_WIDTH || height > ROOM_MAX_HEIGHT) {
+    throw new Error(
+      `Room "${roomId}" exceeds max size ${ROOM_MAX_WIDTH}x${ROOM_MAX_HEIGHT}. Received ${width}x${height}.`,
+    );
+  }
+}
+
+function createBaseRoomTiles(width = DEFAULT_ROOM_WIDTH, height = DEFAULT_ROOM_HEIGHT): TileType[][] {
+  const tiles = createTileGrid(width, height, '"'empty');
+
+  fillRect(tiles, 0, height - 1, width, 1, 'solid');
+
+  return tiles;
+}
+
+function createRoomDef(
+  id: RoomId,
+  tiles: TileType[][],
+  spawns: { enemyId: EnemyId; x: number; y: number }[],
+  transitions: RoomTransition[],
+): RoomDef {
+  const height = tiles.length;
+  const width = height === 0 ? 0 : tiles[0].length;
+
+  assertRoomDimensions(id, width, height);
+
+  for (const row of tiles) {
+    if (row.length "'!== width) {
+      throw new Error(`Room "${id}" has an inconsistent tile row width.`);
+    }
+  }
+
+  return {
+    id,
+    width,
+    height,
+    tiles,
+    spawns,
+    transitions,
+  };
+}
+
+const awakeningTransitions: RoomTransition[] = [
+  {
+    x: DEFAULT_ROOM_WIDTH - 1,
+    y: SIDE_EXIT_Y,
+    width: 1,
+    height: SIDE_EXIT_HEIGHT,
+    toRoom: '"'flowerBridge',
+    toX: 1,
+    toY: SIDE_EXIT_Y + 1,
+  },
+];
+
+const awakeningTiles = createBaseRoomTiles();
+fillRect(awakeningTiles, 4, 8, 4, 1, 'solid');
+fillRect(awakeningTiles, 10, 6, 3, 1, 'oneWay');
+setTile(awakeningTiles, 2, DEFAULT_ROOM_HEIGHT - 2, 'savePoint');
+carveTransitionOpenings(awakeningTiles, awakeningTransitions);
+
+const flowerBridgeTransitions: RoomTransition[] = [
+  {
+    x: 0,
+    y: SIDE_EXIT_Y,
+    width: 1,
+    height: SIDE_EXIT_HEIGHT,
+    toRoom: 'awakening',
+    toX: DEFAULT_ROOM_WIDTH - 2,
+    toY: SIDE_EXIT_Y + 1,
+  },
+  {
+    x: DEFAULT_ROOM_WIDTH - 1,
+    y: SIDE_EXIT_Y,
+    width: 1,
+    height: SIDE_EXIT_HEIGHT,
+    toRoom: 'waterfallClimb',
+    toX: 1,
+    toY: SIDE_EXIT_Y + 1,
+  },
+  {
+    x: CENTER_EXIT_X,
+    y: 0,
+    width: CENTER_EXIT_WIDTH,
+    height: 1,
+    toRoom: 'canopyCrossing',
+    toX: CENTER_EXIT_X,
+    toY: DEFAULT_ROOM_HEIGHT - 2,
+  },
+];
+
+const flowerBridgeTiles = createBaseRoomTiles();
+fillRect(flowerBridgeTiles, 8, DEFAULT_ROOM_HEIGHT - 1, 4, 1, 'water');
+setTile(flowerBridgeTiles, 6, DEFAULT_ROOM_HEIGHT - 2, 'spike');
+setTile(flowerBridgeTiles, 13, DEFAULT_ROOM_HEIGHT - 2, 'spike');
+fillRect(flowerBridgeTiles, 4, 7, 4, 1, 'oneWay');
+fillRect(flowerBridgeTiles, 12, 6, 3, 1, 'oneWay');
+carveTransitionOpenings(flowerBridgeTiles, flowerBridgeTransitions);
+
+const waterfallClimbTransitions: RoomTransition[] = [
+  {
+    x: 0,
+    y: SIDE_EXIT_Y,
+    width: 1,
+    height: SIDE_EXIT_HEIGHT,
+    toRoom: 'flowerBridge',
+    toX: DEFAULT_ROOM_WIDTH - 2,
+    toY: SIDE_EXIT_Y + 1,
+  },
+  {
+    x: CENTER_EXIT_X,
+    y: 0,
+    width: CENTER_EXIT_WIDTH,
+    height: 1,
+    toRoom: 'shrine',
+    toX: CENTER_EXIT_X,
+    toY: DEFAULT_ROOM_HEIGHT - 2,
+  },
+];
+
+const waterfallClimbTiles = createBaseRoomTiles();
+fillRect(waterfallClimbTiles, 2, 8, 3, 3, 'water');
+fillRect(waterfallClimbTiles, 6, 9, 3, 1, 'oneWay');
+fillRect(waterfallClimbTiles, 9, 7, 3, 1, 'oneWay');
+fillRect(waterfallClimbTiles, 12, 5, 3, 1, 'oneWay');
+fillRect(waterfallClimbTiles, 15, 3, 2, 1, 'oneWay');
+carveTransitionOpenings(waterfallClimbTiles, waterfallClimbTransitions);
+
+const shrineTransitions: RoomTransition[] = [
+  {
+    x: CENTER_EXIT_X,
+    y: DEFAULT_ROOM_HEIGHT - 1,
+    width: CENTER_EXIT_WIDTH,
+    height: 1,
+    toRoom: 'waterfallClimb',
+    toX: CENTER_EXIT_X,
+    toY: 1,
+  },
+];
+
+const shrineTiles = createBaseRoomTiles();
+fillRect(shrineTiles, 5, 8, 10, 1, 'solid');
+setTile(shrineTiles, 3, DEFAULT_ROOM_HEIGHT - 2, 'savePoint');
+setTile(shrineTiles, 10, 6, 'artifact');
+setTile(shrineTiles, 8, DEFAULT_ROOM_HEIGHT - 2, 'spike');
+setTile(shrineTiles, 12, DEFAULT_ROOM_HEIGHT - 2, 'spike');
+carveTransitionOpenings(shrineTiles, shrineTransitions);
+
+const canopyCrossingTransitions: RoomTransition[] = [
+  {
+    x: CENTER_EXIT_X,
+    y: DEFAULT_ROOM_HEIGHT - 1,
+    width: CENTER_EXIT_WIDTH,
+    height: 1,
+    toRoom: 'flowerBridge',
+    toX: CENTER_EXIT_X,
+    toY: 1,
+  },
+  {
+    x: DEFAULT_ROOM_WIDTH - 1,
+    y: SIDE_EXIT_Y,
+    width: 1,
+    height: SIDE_EXIT_HEIGHT,
+    toRoom: 'templeApproach',
+    toX: 1,
+    toY: SIDE_EXIT_Y + 1,
+  },
+];
+
+const canopyCrossingTiles = createBaseRoomTiles();
+fillRect(canopyCrossingTiles, 7, DEFAULT_ROOM_HEIGHT - 1, 6, 1, 'water');
+fillRect(canopyCrossingTiles, 4, 8, 3, 1, 'oneWay');
+fillRect(canopyCrossingTiles, 13, 7, 3, 1, 'oneWay');
+setTile(canopyCrossingTiles, 10, DEFAULT_ROOM_HEIGHT - 2, 'spike');
+carveTransitionOpenings(canopyCrossingTiles, canopyCrossingTransitions);
+
+const templeApproachTransitions: RoomTransition[] = [
+  {
+    x: 0,
+    y: SIDE_EXIT_Y,
+    width: 1,
+    height: SIDE_EXIT_HEIGHT,
+    toRoom: 'canopyCrossing',
+    toX: DEFAULT_ROOM_WIDTH - 2,
+    toY: SIDE_EXIT_Y + 1,
+  },
+  {
+    x: CENTER_EXIT_X,
+    y: 0,
+    width: CENTER_EXIT_WIDTH,
+    height: 1,
+    toRoom: 'bossArena',
+    toX: CENTER_EXIT_X,
+    toY: DEFAULT_ROOM_HEIGHT - 2,
+  },
+];
+
+const templeApproachTiles = createBaseRoomTiles();
+fillRect(templeApproachTiles, 3, 9, 5, 1, 'solid');
+fillRect(templeApproachTiles, 11, 7, 5, 1, 'solid');
+setTile(templeApproachTiles, 10, 2, 'bossDoor');
+setTile(templeApproachTiles, 2, DEFAULT_ROOM_HEIGHT - 2, 'savePoint');
+carveTransitionOpenings(templeApproachTiles, templeApproachTransitions);
+
+const bossArenaTransitions: RoomTransition[] = [
+  {
+    x: CENTER_EXIT_X,
+    y: DEFAULT_ROOM_HEIGHT - 1,
+    width: CENTER_EXIT_WIDTH,
+    height: 1,
+    toRoom: 'templeApproach',
+    toX: CENTER_EXIT_X,
+    toY: 1,
+  },
+];
+
+const bossArenaTiles = createBaseRoomTiles();
+fillRect(bossArenaTiles, 0, 0, DEFAULT_ROOM_WIDTH, 1, 'solid');
+fillRect(bossArenaTiles, 2, 8, 16, 1, 'oneWay');
+setTile(bossArenaTiles, 10, DEFAULT_ROOM_HEIGHT - 2, 'bossDoor');
+carveTransitionOpenings(bossArenaTiles, bossArenaTransitions);
+
+export const LEVEL_ROOMS: Record<RoomId, RoomDef> = {
+  awakening: createRoomDef(
+    'awakening',
+    awakeningTiles,
+    [
+      { enemyId: 'petalSprite', x: 13, y: DEFAULT_ROOM_HEIGHT - 2 },
+    ],
+    awakeningTransitions,
+  ),
+  flowerBridge: createRoomDef(
+    'flowerBridge',
+    flowerBridgeTiles,
+    [
+      { enemyId: 'petalSprite', x: 6, y: DEFAULT_ROOM_HEIGHT - 2 },
+      { enemyId: 'vineLasher', x: 15, y: DEFAULT_ROOM_HEIGHT - 2 },
+    ],
+    flowerBridgeTransitions,
+  ),
+  waterfallClimb: createRoomDef(
+    'waterfallClimb',
+    waterfallClimbTiles,
+    [
+      { enemyId: 'hummingbird', x: 11, y: 6 },
+      { enemyId: 'vineLasher', x: 16, y: DEFAULT_ROOM_HEIGHT - 2 },
+    ],
+    waterfallClimbTransitions,
+  ),
+  shrine: createRoomDef(
+    'shrine',
+    shrineTiles,
+    [
+      { enemyId: 'stoneSentinel', x: 10, y: DEFAULT_ROOM_HEIGHT - 2 },
+    ],
+    shrineTransitions,
+  ),
+  canopyCrossing: createRoomDef(
+    'canopyCrossing',
+    canopyCrossingTiles,
+    [
+      { enemyId: 'hummingbird', x: 9, y: 6 },
+      { enemyId: 'vineLasher', x: 16, y: DEFAULT_ROOM_HEIGHT - 2 },
+    ],
+    canopyCrossingTransitions,
+  ),
+  templeApproach: createRoomDef(
+    'templeApproach',
+    templeApproachTiles,
+    [
+      { enemyId: 'stoneSentinel', x: 8, y: DEFAULT_ROOM_HEIGHT - 2 },
+      { enemyId: 'hummingbird', x: 13, y: 5 },
+    ],
+    templeApproachTransitions,
+  ),
+  bossArena: createRoomDef(
+    'bossArena',
+    bossArenaTiles,
+    [
+      { enemyId: 'xochipilli', x: 10, y: DEFAULT_ROOM_HEIGHT - 3 },
+    ],
+    bossArenaTransitions,
+  ),
+};
+
+export const TRANSITION_GATES: readonly TransitionGate[] = [
+  {
+    fromRoom: 'flowerBridge',
+    toRoom: 'canopyCrossing',
+    requiredAbility: 'dash',
+  },
+] as const;
+
+const TRANSITION_GATE_MAP = new Map<string, AbilityId>(
+  TRANSITION_GATES.map((gate) => [transitionKey(gate.fromRoom, gate.toRoom), gate.requiredAbility]),
+);
+
+export const ARTIFACT_PLACEMENTS: Record<Artifact, ArtifactPlacement> = {
+  ehecatlMaskFragment: {
+    artifact: 'ehecatlMaskFragment',
+    roomId: 'shrine',
+    x: 10,
+    y: 6,
+  },
+};
+
+export const DIALOGUE_TRIGGERS: readonly DialogueTrigger[] = [
+  {
+    id: 'awakening-intro',
+    roomId: 'awakening',
+    once: true,
+    lines: [
+      { speaker: 'tez', text: 'Wake, Gale. The Fifth Sun still burns for you.' },
+      { speaker: 'gale', text: 'Then I will climb until the wind answers.' },
+    ],
+  },
+  {
+    id: 'flowerBridge-warning',
+    roomId: 'flowerBridge',
+    once: true,
+    lines: [
+      { speaker: 'tez', text: 'The petals sway with hidden tempo. Trust the beat.' },
+      { speaker: 'gale', text: 'I can feel the bridge breathing beneath my steps.' },
+    ],
+  },
+  {
+    id: 'waterfallClimb-guidance',
+    roomId: 'waterfallClimb',
+    once: true,
+    lines: [
+      { speaker: 'tez', text: 'Ride the spray upward. Pause only on the strong notes.' },
+    ],
+  },
+  {
+    id: 'shrine-fragment',
+    roomId: 'shrine',
+    once: true,
+    lines: [
+      { speaker: 'gale', text: 'The altar holds an Ehecatl mask fragment.' },
+      { speaker: 'tez', text: 'Guard it well. Its song opens the final road.' },
+    ],
+  },
+  {
+    id: 'canopyCrossing-gate',
+    roomId: 'canopyCrossing',
+    once: true,
+    lines: [
+      { speaker: 'tez', text: 'Only a dash through the wind gap keeps you aloft.' },
+    ],
+  },
+  {
+    id: 'templeApproach-omen',
+    roomId: 'templeApproach',
+    once: true,
+    lines: [
+      { speaker: 'gale', text: 'The temple hums like a held breath.' },
+      { speaker: 'tez', text: 'Beyond this gate waits Xochipilli.' },
+    ],
+  },
+  {
+    id: 'bossArena-intro',
+    roomId: 'bossArena',
+    once: true,
+    lines: [
+      { speaker: 'xochipilli', text: 'Dancer of storms, show me your rhythm.' },
+      { speaker: 'gale', text: 'Then hear the Fifth Sun answer.' },
+    ],
+  },
+] as const;
+
+const DIALOGUE_BY_ROOM = ROOM_IDS.reduce<Record<RoomId, DialogueTrigger[]>>((acc, roomId) => {
+  acc[roomId] = DIALOGUE_TRIGGERS.filter((trigger) => trigger.roomId === roomId).map(cloneDialogueTrigger);
+  return acc;
+}, {
+  awakening: [],
+  flowerBridge: [],
+  waterfallClimb: [],
+  shrine: [],
+  canopyCrossing: [],
+  templeApproach: [],
+  bossArena: [],
+});
+
+export const MAIN_LEVEL_DEFINITION: LevelDefinition = {
+  startRoom: 'awakening',
+  tileSize: TILE_SIZE,
+  rooms: LEVEL_ROOMS,
+  artifactPlacements: ARTIFACT_PLACEMENTS,
+  transitionGates: TRANSITION_GATES,
+  dialogueTriggers: DIALOGUE_TRIGGERS,
+};
+
+function cloneRoomDef(room: RoomDef): RoomDef {
+  return {
+    id: room.id,
+    width: room.width,
+    height: room.height,
+    tiles: cloneTileGrid(room.tiles),
+    spawns: room.spawns.map((spawn) => ({ ...spawn })),
+    transitions: room.transitions.map((transition) => ({ ...transition })),
+  };
+}
+
+function cloneDialogueTrigger(trigger: DialogueTrigger): DialogueTrigger {
+  return {
+    id: trigger.id,
+    roomId: trigger.roomId,
+    once: trigger.once,
+    lines: trigger.lines.map((line) => ({ ...line })),
+  };
+}
+
+function uniqueRoomIds(value: unknown): RoomId[] {
+  if ("'!Array.isArray(value)) {
+    return [];
+  }
+
+  const seen = new Set<RoomId>();
+  const result: RoomId[] = [];
+
+  for (const item of value) {
+    if (isRoomId(item) && !seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+
+  return result;
+}
+
+function uniqueAbilityIds(value: unknown): AbilityId[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const seen = new Set<AbilityId>();
+  const result: AbilityId[] = [];
+
+  for (const item of value) {
+    if (isAbilityId(item) && !seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+
+  return result;
+}
+
+function normalizeNumber(value: unknown, fallback: number): number {
+  if (typeof value !== '"'number' || "'!Number.isFinite(value)) {
+    return fallback;
+  }
+
+  return Math.floor(value);
+}
+
+export function isRoomId(value: unknown): value is RoomId {
+  return typeof value === '"'string' && ROOM_ID_SET.has(value as RoomId);
+}
+
+export function isAbilityId(value: unknown): value is AbilityId {
+  return typeof value === 'string' && ABILITY_ID_SET.has(value as AbilityId);
+}
+
+export function getRoom(roomId: RoomId): RoomDef {
+  return cloneRoomDef(LEVEL_ROOMS[roomId]);
+}
+
+export function getRooms(): RoomDef[] {
+  return ROOM_IDS.map((roomId) => getRoom(roomId));
+}
+
+export function getRequiredAbilityForTransition(fromRoom: RoomId, toRoom: RoomId): AbilityId | null {
+  return TRANSITION_GATE_MAP.get(transitionKey(fromRoom, toRoom)) ?? null;
+}
+
+export function getTransitionAt(roomId: RoomId, tileX: number, tileY: number): RoomTransition | null {
+  const room = LEVEL_ROOMS[roomId];
+
+  return room.transitions.find((transition) => (
+    tileX >= transition.x
+    && tileX < transition.x + transition.width
+    && tileY >= transition.y
+    && tileY < transition.y + transition.height
+  )) ?? null;
+}
+
+export function canUseTransition(
+  progress: Pick<GameProgress, 'unlockedAbilities'>,
+  fromRoom: RoomId,
+  toRoom: RoomId,
+): boolean {
+  const requiredAbility = getRequiredAbilityForTransition(fromRoom, toRoom);
+
+  if (requiredAbility === null) {
+    return true;
+  }
+
+  return progress.unlockedAbilities.includes(requiredAbility);
+}
+
+export function checkTransition(
+  progress: Pick<GameProgress, 'unlockedAbilities'>,
+  roomId: RoomId,
+  tileX: number,
+  tileY: number,
+): TransitionCheckResult {
+  const transition = getTransitionAt(roomId, tileX, tileY);
+
+  if (transition === null) {
+    return {
+      transition: null,
+      allowed: false,
+      requiredAbility: null,
+    };
+  }
+
+  const requiredAbility = getRequiredAbilityForTransition(roomId, transition.toRoom);
+  if (requiredAbility === null) {
+    return {
+      transition,
+      allowed: true,
+      requiredAbility: null,
+    };
+  }
+
+  return {
+    transition,
+    allowed: progress.unlockedAbilities.includes(requiredAbility),
+    requiredAbility,
+  };
+}
+
+export function normalizeGameProgress(progress: Partial<GameProgress> = {}): GameProgress {
+  const currentRoom = isRoomId(progress.currentRoom) ? progress.currentRoom : 'awakening';
+
+  const maxHealth = Math.max(1, normalizeNumber(progress.maxHealth, GALE_MAX_HP));
+  const rawHealth = normalizeNumber(progress.health, GALE_START_HP);
+  const health = Math.max(0, Math.min(maxHealth, rawHealth));
+
+  const unlockedAbilities = uniqueAbilityIds(progress.unlockedAbilities);
+  if ("'!unlockedAbilities.includes('"'windSlice')) {
+    unlockedAbilities.unshift('windSlice');
+  }
+
+  const savePoints = uniqueRoomIds(progress.savePoints);
+  if (savePoints.length === 0) {
+    savePoints.push('awakening');
+  }
+
+  return {
+    currentRoom,
+    unlockedAbilities,
+    bossDefeated: Boolean(progress.bossDefeated),
+    musicianFreed: Boolean(progress.musicianFreed),
+    savePoints,
+    health,
+    maxHealth,
+  };
+}
+
+export function createInitialProgress(overrides: Partial<GameProgress> = {}): GameProgress {
+  return normalizeGameProgress({
+    currentRoom: 'awakening',
+    unlockedAbilities: ['windSlice'],
+    bossDefeated: false,
+    musicianFreed: false,
+    savePoints: ['awakening'],
+    health: GALE_START_HP,
+    maxHealth: GALE_MAX_HP,
+    ...overrides,
+  });
+}
+
+export function unlockAbility(progress: GameProgress, ability: AbilityId): GameProgress {
+  if (progress.unlockedAbilities.includes(ability)) {
+    return normalizeGameProgress(progress);
+  }
+
+  return normalizeGameProgress({
+    ...progress,
+    unlockedAbilities: [...progress.unlockedAbilities, ability],
+  });
+}
+
+export function activateSavePoint(progress: GameProgress, roomId: RoomId = progress.currentRoom): GameProgress {
+  if (progress.savePoints.includes(roomId)) {
+    return normalizeGameProgress(progress);
+  }
+
+  return normalizeGameProgress({
+    ...progress,
+    savePoints: [...progress.savePoints, roomId],
+  });
+}
+
+export function attemptRoomTransition(
+  progress: GameProgress,
+  tileX: number,
+  tileY: number,
+): TransitionAttemptResult {
+  const normalizedProgress = normalizeGameProgress(progress);
+  const fromRoom = normalizedProgress.currentRoom;
+  const transition = getTransitionAt(fromRoom, tileX, tileY);
+
+  if (transition === null) {
+    return {
+      transitioned: false,
+      reason: 'noTransition',
+      fromRoom,
+      progress: normalizedProgress,
+    };
+  }
+
+  const requiredAbility = getRequiredAbilityForTransition(fromRoom, transition.toRoom);
+  if (requiredAbility "'!== null && !normalizedProgress.unlockedAbilities.includes(requiredAbility)) {
+    return {
+      transitioned: false,
+      reason: '"'missingAbility',
+      fromRoom,
+      toRoom: transition.toRoom,
+      toX: transition.toX,
+      toY: transition.toY,
+      requiredAbility,
+      progress: normalizedProgress,
+    };
+  }
+
+  const nextProgress = normalizeGameProgress({
+    ...normalizedProgress,
+    currentRoom: transition.toRoom,
+  });
+
+  return {
+    transitioned: true,
+    reason: 'transitioned',
+    fromRoom,
+    toRoom: transition.toRoom,
+    toX: transition.toX,
+    toY: transition.toY,
+    progress: nextProgress,
+  };
+}
+
+export function getArtifactAt(roomId: RoomId, tileX: number, tileY: number): Artifact | null {
+  const entries = Object.entries(ARTIFACT_PLACEMENTS) as [Artifact, ArtifactPlacement][];
+
+  for (const [artifact, placement] of entries) {
+    if (placement.roomId === roomId && placement.x === tileX && placement.y === tileY) {
+      return artifact;
+    }
+  }
+
+  return null;
+}
+
+export function getArtifactPlacement(artifact: Artifact): ArtifactPlacement {
+  const placement = ARTIFACT_PLACEMENTS[artifact];
+  return {
+    artifact: placement.artifact,
+    roomId: placement.roomId,
+    x: placement.x,
+    y: placement.y,
+  };
+}
+
+export function getDialogueTriggersForRoom(roomId: RoomId): DialogueTrigger[] {
+  return DIALOGUE_BY_ROOM[roomId].map(cloneDialogueTrigger);
+}
+
+export function getDialogueTrigger(triggerId: string): DialogueTrigger | null {
+  const trigger = DIALOGUE_TRIGGERS.find((entry) => entry.id === triggerId);
+  return trigger ? cloneDialogueTrigger(trigger) : null;
+}
+
+export function serializeGameProgress(progress: GameProgress): string {
+  const envelope = {
+    version: SAVE_VERSION,
+    progress: normalizeGameProgress(progress),
+  };
+
+  return JSON.stringify(envelope);
+}
+
+export function deserializeGameProgress(serialized: string): GameProgress {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(serialized);
+  } catch {
+    throw new Error('Invalid save payload: expected valid JSON.');
+  }
+
+  if ("'!isRecord(parsed)) {
+    throw new Error('"'Invalid save payload: expected an object.');
+  }
+
+  const hasProgress = Object.prototype.hasOwnProperty.call(parsed, 'progress');
+  const hasVersion = Object.prototype.hasOwnProperty.call(parsed, 'version');
+
+  if (hasProgress || hasVersion) {
+    if (hasVersion && parsed.version "'!== SAVE_VERSION) {
+      throw new Error(`Unsupported save version: ${String(parsed.version)}.`);
+    }
+
+    if (!hasProgress || !isRecord(parsed.progress)) {
+      throw new Error('"'Invalid save payload: \"progress\" must be an object.');
+    }
+
+    return normalizeGameProgress(parsed.progress as Partial<GameProgress>);
+  }
+
+  return normalizeGameProgress(parsed as Partial<GameProgress>);
+}
+
+export default MAIN_LEVEL_DEFINITION;
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Planning comprehensive room tests**
+codex
+I’ve finished the levels module and I’m moving on to a broad Vitest suite in `tests/levels/levels.test.ts` (well over 25 assertions) to verify layouts, connectivity, gating, saves, and dialogue behavior.
+exec
+/bin/bash -lc "cat > tests/levels/levels.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+
+import { ROOM_MAX_HEIGHT, ROOM_MAX_WIDTH } from '../../src/shared/constants';
+import type { AbilityId, GameProgress, RoomId, TileType } from '../../src/shared/types';
+import {
+  ARTIFACT_PLACEMENTS,
+  DIALOGUE_TRIGGERS,
+  LEVEL_ROOMS,
+  MAIN_LEVEL_DEFINITION,
+  ROOM_IDS,
+  TRANSITION_GATES,
+  activateSavePoint,
+  attemptRoomTransition,
+  canUseTransition,
+  checkTransition,
+  createInitialProgress,
+  deserializeGameProgress,
+  getArtifactAt,
+  getArtifactPlacement,
+  getDialogueTrigger,
+  getDialogueTriggersForRoom,
+  getRequiredAbilityForTransition,
+  getRoom,
+  getRooms,
+  getTransitionAt,
+  isAbilityId,
+  isRoomId,
+  normalizeGameProgress,
+  serializeGameProgress,
+  unlockAbility,
+} from '../../src/levels/index';
+
+function countTileType(tiles: TileType[][], tileType: TileType): number {
+  return tiles.reduce((total, row) => {
+    return total + row.filter((tile) => tile === tileType).length;
+  }, 0);
+}
+
+function findTransition(fromRoom: RoomId, toRoom: RoomId): { x: number; y: number } {
+  const transition = LEVEL_ROOMS[fromRoom].transitions.find((entry) => entry.toRoom === toRoom);
+  if ("'!transition) {
+    throw new Error(`Transition ${fromRoom} -> ${toRoom} does not exist.`);
+  }
+
+  return { x: transition.x, y: transition.y };
+}
+
+describe('"'level definitions', () => {
+  it('defines exactly seven room ids', () => {
+    expect(ROOM_IDS).toHaveLength(7);
+    expect(new Set(ROOM_IDS).size).toBe(7);
+  });
+
+  it('has a room object for every room id', () => {
+    for (const roomId of ROOM_IDS) {
+      expect(LEVEL_ROOMS[roomId].id).toBe(roomId);
+    }
+  });
+
+  it('keeps every room within shared max dimensions', () => {
+    for (const roomId of ROOM_IDS) {
+      const room = LEVEL_ROOMS[roomId];
+      expect(room.width).toBeGreaterThan(0);
+      expect(room.height).toBeGreaterThan(0);
+      expect(room.width).toBeLessThanOrEqual(ROOM_MAX_WIDTH);
+      expect(room.height).toBeLessThanOrEqual(ROOM_MAX_HEIGHT);
+    }
+  });
+
+  it('keeps tile grid dimensions consistent with room width/height', () => {
+    for (const roomId of ROOM_IDS) {
+      const room = LEVEL_ROOMS[roomId];
+      expect(room.tiles).toHaveLength(room.height);
+      for (const row of room.tiles) {
+        expect(row).toHaveLength(room.width);
+      }
+    }
+  });
+
+  it('has at least one enemy spawn in every room', () => {
+    for (const roomId of ROOM_IDS) {
+      expect(LEVEL_ROOMS[roomId].spawns.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('has transitions that always target valid room ids', () => {
+    for (const roomId of ROOM_IDS) {
+      for (const transition of LEVEL_ROOMS[roomId].transitions) {
+        expect(isRoomId(transition.toRoom)).toBe(true);
+      }
+    }
+  });
+
+  it('forms a connected room graph from awakening', () => {
+    const visited = new Set<RoomId>();
+    const queue: RoomId[] = ['awakening'];
+
+    while (queue.length > 0) {
+      const next = queue.shift();
+      if ("'!next || visited.has(next)) {
+        continue;
+      }
+
+      visited.add(next);
+      for (const transition of LEVEL_ROOMS[next].transitions) {
+        if (!visited.has(transition.toRoom)) {
+          queue.push(transition.toRoom);
+        }
+      }
+    }
+
+    expect(visited.size).toBe(ROOM_IDS.length);
+  });
+
+  it('"'places the artifact tile in shrine', () => {
+    const placement = ARTIFACT_PLACEMENTS.ehecatlMaskFragment;
+    expect(placement.roomId).toBe('shrine');
+    expect(LEVEL_ROOMS.shrine.tiles[placement.y][placement.x]).toBe('artifact');
+  });
+
+  it('places xochipilli spawn in boss arena', () => {
+    expect(LEVEL_ROOMS.bossArena.spawns.some((spawn) => spawn.enemyId === 'xochipilli')).toBe(true);
+  });
+
+  it('includes at least one save point tile in the world', () => {
+    const saveTileCount = ROOM_IDS.reduce((total, roomId) => {
+      return total + countTileType(LEVEL_ROOMS[roomId].tiles, 'savePoint');
+    }, 0);
+
+    expect(saveTileCount).toBeGreaterThan(0);
+  });
+
+  it('returns cloned room data from getRoom', () => {
+    const room = getRoom('awakening');
+    room.tiles[0][0] = 'spike';
+
+    expect(LEVEL_ROOMS.awakening.tiles[0][0]).not.toBe('spike');
+  });
+
+  it('returns all seven rooms from getRooms', () => {
+    expect(getRooms()).toHaveLength(7);
+  });
+
+  it('exports the main level definition with awakening start', () => {
+    expect(MAIN_LEVEL_DEFINITION.startRoom).toBe('awakening');
+    expect(MAIN_LEVEL_DEFINITION.rooms).toBe(LEVEL_ROOMS);
+  });
+});
+
+describe('transition and gate logic', () => {
+  it('finds awakening right-edge transition to flowerBridge', () => {
+    const transition = getTransitionAt('awakening', LEVEL_ROOMS.awakening.width - 1, 4);
+    expect(transition?.toRoom).toBe('flowerBridge');
+  });
+
+  it('returns null when no transition exists at tile', () => {
+    expect(getTransitionAt('awakening', 5, 5)).toBeNull();
+  });
+
+  it('marks flowerBridge -> canopyCrossing as dash-gated', () => {
+    expect(getRequiredAbilityForTransition('flowerBridge', 'canopyCrossing')).toBe('dash');
+  });
+
+  it('does not gate canopyCrossing -> flowerBridge return path', () => {
+    expect(getRequiredAbilityForTransition('canopyCrossing', 'flowerBridge')).toBeNull();
+  });
+
+  it('checks transition use as false without required dash', () => {
+    const progress = createInitialProgress({ unlockedAbilities: ['windSlice'] });
+    expect(canUseTransition(progress, 'flowerBridge', 'canopyCrossing')).toBe(false);
+  });
+
+  it('checks transition use as true when dash is unlocked', () => {
+    const progress = createInitialProgress({ unlockedAbilities: ['windSlice', 'dash'] });
+    expect(canUseTransition(progress, 'flowerBridge', 'canopyCrossing')).toBe(true);
+  });
+
+  it('reports gate requirement via checkTransition', () => {
+    const gateTile = findTransition('flowerBridge', 'canopyCrossing');
+    const progress = createInitialProgress({ currentRoom: 'flowerBridge' });
+
+    const result = checkTransition(progress, 'flowerBridge', gateTile.x, gateTile.y);
+    expect(result.allowed).toBe(false);
+    expect(result.requiredAbility).toBe('dash');
+    expect(result.transition?.toRoom).toBe('canopyCrossing');
+  });
+
+  it('allows gated transition after dash unlock', () => {
+    const gateTile = findTransition('flowerBridge', 'canopyCrossing');
+    const progress = createInitialProgress({
+      currentRoom: 'flowerBridge',
+      unlockedAbilities: ['windSlice', 'dash'],
+    });
+
+    const result = checkTransition(progress, 'flowerBridge', gateTile.x, gateTile.y);
+    expect(result.allowed).toBe(true);
+    expect(result.requiredAbility).toBe('dash');
+  });
+
+  it('keeps progress unchanged when attempting transition from non-exit tile', () => {
+    const progress = createInitialProgress();
+    const result = attemptRoomTransition(progress, 5, 5);
+
+    expect(result.transitioned).toBe(false);
+    expect(result.reason).toBe('noTransition');
+    expect(result.progress.currentRoom).toBe('awakening');
+  });
+
+  it('blocks flowerBridge -> canopyCrossing without dash', () => {
+    const gateTile = findTransition('flowerBridge', 'canopyCrossing');
+    const progress = createInitialProgress({
+      currentRoom: 'flowerBridge',
+      unlockedAbilities: ['windSlice'],
+    });
+
+    const result = attemptRoomTransition(progress, gateTile.x, gateTile.y);
+    expect(result.transitioned).toBe(false);
+    expect(result.reason).toBe('missingAbility');
+    expect(result.requiredAbility).toBe('dash');
+    expect(result.progress.currentRoom).toBe('flowerBridge');
+  });
+
+  it('moves to canopyCrossing when dash is available', () => {
+    const gateTile = findTransition('flowerBridge', 'canopyCrossing');
+    const progress = createInitialProgress({
+      currentRoom: 'flowerBridge',
+      unlockedAbilities: ['windSlice', 'dash'],
+    });
+
+    const result = attemptRoomTransition(progress, gateTile.x, gateTile.y);
+    expect(result.transitioned).toBe(true);
+    expect(result.reason).toBe('transitioned');
+    expect(result.toRoom).toBe('canopyCrossing');
+    expect(result.progress.currentRoom).toBe('canopyCrossing');
+  });
+
+  it('can transition awakening -> flowerBridge -> awakening', () => {
+    const toFlowerTile = findTransition('awakening', 'flowerBridge');
+    const first = attemptRoomTransition(createInitialProgress(), toFlowerTile.x, toFlowerTile.y);
+
+    expect(first.transitioned).toBe(true);
+    expect(first.progress.currentRoom).toBe('flowerBridge');
+
+    const toAwakeningTile = findTransition('flowerBridge', 'awakening');
+    const second = attemptRoomTransition(first.progress, toAwakeningTile.x, toAwakeningTile.y);
+
+    expect(second.transitioned).toBe(true);
+    expect(second.progress.currentRoom).toBe('awakening');
+  });
+
+  it('has transition gate entries with valid abilities', () => {
+    for (const gate of TRANSITION_GATES) {
+      expect(isAbilityId(gate.requiredAbility)).toBe(true);
+    }
+  });
+});
+
+describe('progress and save system', () => {
+  it('creates initial progress defaults', () => {
+    const progress = createInitialProgress();
+
+    expect(progress.currentRoom).toBe('awakening');
+    expect(progress.unlockedAbilities).toContain('windSlice');
+    expect(progress.savePoints).toContain('awakening');
+    expect(progress.health).toBeGreaterThan(0);
+    expect(progress.maxHealth).toBeGreaterThanOrEqual(progress.health);
+  });
+
+  it('normalizes health and maxHealth bounds', () => {
+    const progress = normalizeGameProgress({
+      health: 500,
+      maxHealth: 80,
+    });
+
+    expect(progress.maxHealth).toBe(80);
+    expect(progress.health).toBe(80);
+  });
+
+  it('ensures windSlice is always present after normalization', () => {
+    const progress = normalizeGameProgress({
+      unlockedAbilities: ['dash'],
+    });
+
+    expect(progress.unlockedAbilities).toContain('windSlice');
+    expect(progress.unlockedAbilities).toContain('dash');
+  });
+
+  it('filters invalid room ids and abilities during normalization', () => {
+    const progress = normalizeGameProgress({
+      unlockedAbilities: ['dash', 'dash', 'bogus' as AbilityId],
+      savePoints: ['awakening', 'bad-room' as RoomId],
+    });
+
+    expect(progress.unlockedAbilities).toEqual(['windSlice', 'dash']);
+    expect(progress.savePoints).toEqual(['awakening']);
+  });
+
+  it('adds save point once and does not duplicate', () => {
+    const progress = createInitialProgress({ currentRoom: 'flowerBridge' });
+    const first = activateSavePoint(progress);
+    const second = activateSavePoint(first, 'flowerBridge');
+
+    expect(first.savePoints).toContain('flowerBridge');
+    expect(second.savePoints.filter((roomId) => roomId === 'flowerBridge')).toHaveLength(1);
+  });
+
+  it('unlocks dash once and keeps list unique', () => {
+    const progress = createInitialProgress();
+    const first = unlockAbility(progress, 'dash');
+    const second = unlockAbility(first, 'dash');
+
+    expect(first.unlockedAbilities).toContain('dash');
+    expect(second.unlockedAbilities.filter((ability) => ability === 'dash')).toHaveLength(1);
+  });
+
+  it('serializes and deserializes progress with round-trip stability', () => {
+    const progress = createInitialProgress({
+      currentRoom: 'templeApproach',
+      unlockedAbilities: ['windSlice', 'dash'],
+      savePoints: ['awakening', 'flowerBridge', 'templeApproach'],
+      health: 67,
+      maxHealth: 120,
+    });
+
+    const serialized = serializeGameProgress(progress);
+    const restored = deserializeGameProgress(serialized);
+
+    expect(restored).toEqual(normalizeGameProgress(progress));
+  });
+
+  it('deserializes legacy raw progress objects', () => {
+    const legacy = JSON.stringify({
+      currentRoom: 'shrine',
+      unlockedAbilities: ['windSlice'],
+      savePoints: ['awakening', 'shrine'],
+      health: 50,
+      maxHealth: 100,
+      bossDefeated: false,
+      musicianFreed: true,
+    } satisfies GameProgress);
+
+    const restored = deserializeGameProgress(legacy);
+    expect(restored.currentRoom).toBe('shrine');
+    expect(restored.musicianFreed).toBe(true);
+  });
+
+  it('throws on invalid JSON during deserialize', () => {
+    expect(() => deserializeGameProgress('{this is not valid json')).toThrowError('Invalid save payload: expected valid JSON.');
+  });
+
+  it('throws when payload is not an object', () => {
+    expect(() => deserializeGameProgress('\"hello\"')).toThrowError('Invalid save payload: expected an object.');
+  });
+
+  it('throws when save version is unsupported', () => {
+    const payload = JSON.stringify({
+      version: 99,
+      progress: createInitialProgress(),
+    });
+
+    expect(() => deserializeGameProgress(payload)).toThrowError('Unsupported save version: 99.');
+  });
+
+  it('throws when progress field is missing in versioned save', () => {
+    const payload = JSON.stringify({ version: 1 });
+    expect(() => deserializeGameProgress(payload)).toThrowError('Invalid save payload: \"progress\" must be an object.');
+  });
+});
+
+describe('artifact and dialogue triggers', () => {
+  it('returns ehecatl mask fragment at shrine artifact location', () => {
+    const placement = getArtifactPlacement('ehecatlMaskFragment');
+    expect(getArtifactAt(placement.roomId, placement.x, placement.y)).toBe('ehecatlMaskFragment');
+  });
+
+  it('returns null when querying artifact at wrong room or tile', () => {
+    const placement = getArtifactPlacement('ehecatlMaskFragment');
+    expect(getArtifactAt('awakening', placement.x, placement.y)).toBeNull();
+    expect(getArtifactAt(placement.roomId, placement.x + 1, placement.y)).toBeNull();
+  });
+
+  it('registers at least one dialogue trigger per room', () => {
+    for (const roomId of ROOM_IDS) {
+      expect(getDialogueTriggersForRoom(roomId).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('returns cloned dialogue trigger data', () => {
+    const original = getDialogueTriggersForRoom('awakening');
+    original[0].lines[0].text = 'changed';
+
+    const fresh = getDialogueTriggersForRoom('awakening');
+    expect(fresh[0].lines[0].text).not.toBe('changed');
+  });
+
+  it('looks up dialogue trigger by id', () => {
+    const trigger = getDialogueTrigger('bossArena-intro');
+
+    expect(trigger?.roomId).toBe('bossArena');
+    expect(trigger?.lines.some((line) => line.speaker === 'xochipilli')).toBe(true);
+  });
+
+  it('returns null for unknown dialogue trigger id', () => {
+    expect(getDialogueTrigger('missing-trigger-id')).toBeNull();
+  });
+
+  it('contains shrine dialogue that references the fragment', () => {
+    const shrineDialogue = getDialogueTriggersForRoom('shrine');
+    const hasFragmentMention = shrineDialogue.some((trigger) => {
+      return trigger.lines.some((line) => line.text.toLowerCase().includes('fragment'));
+    });
+
+    expect(hasFragmentMention).toBe(true);
+  });
+
+  it('exports dialogue trigger list for all rooms', () => {
+    expect(DIALOGUE_TRIGGERS.length).toBeGreaterThanOrEqual(ROOM_IDS.length);
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Planning targeted test runs**
+codex
+The test file is in place with broad coverage across rooms, transitions, gating, save serialization, and dialogue/artifact behavior. I’m running the new levels tests first to catch any issues quickly, then I’ll run the full test suite.
+exec
+/bin/bash -lc 'npm test -- tests/levels/levels.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 705ms:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/levels/levels.test.ts (46 tests) 26ms
+
+ Test Files  1 passed (1)
+      Tests  46 passed (46)
+   Start at  18:56:17
+   Duration  320ms (transform 128ms, setup 0ms, import 154ms, tests 26ms, environment 0ms)
+
+
+thinking
+**Running full npm tests**
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 1.42s:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 23ms
+ ✓ tests/levels/levels.test.ts (46 tests) 42ms
+ ✓ tests/physics/physics-engine.test.ts (38 tests) 28ms
+ ✓ tests/input/buffer.test.ts (6 tests) 8ms
+ ✓ tests/input/actions.test.ts (9 tests) 9ms
+ ✓ tests/input/stateMachine.test.ts (22 tests) 14ms
+ ✓ tests/input/combo.test.ts (6 tests) 7ms
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 15ms
+
+ Test Files  8 passed (8)
+      Tests  209 passed (209)
+   Start at  18:56:20
+   Duration  1.02s (transform 704ms, setup 0ms, import 981ms, tests 147ms, environment 2ms)
+
+
+thinking
+**Evaluating build necessity**
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 2.65s:
+vite v7.3.1 building client environment for production...
+transforming...
+✓ 3 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                0.33 kB │ gzip: 0.25 kB
+dist/assets/index-CPx7o3UC.js  0.76 kB │ gzip: 0.43 kB
+✓ built in 96ms
+codex
+All requested functionality is implemented and validated. I’m doing one final diff check so I can summarize exactly what changed, where, and what passed.
+exec
+/bin/bash -lc 'git status --short && git diff -- src/levels/index.ts tests/levels/levels.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 128 in 51ms:
+fatal: not a git repository (or any of the parent directories): .git
+
+thinking
+**Planning file inspection strategy**
+exec
+/bin/bash -lc "nl -ba src/levels/index.ts | sed -n '1,260p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/levels/index.ts | sed -n '261,560p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba src/levels/index.ts | sed -n '561,920p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+     1	import {
+     2	  GALE_MAX_HP,
+     3	  GALE_START_HP,
+     4	  ROOM_MAX_HEIGHT,
+     5	  ROOM_MAX_WIDTH,
+     6	  TILE_SIZE,
+     7	} from '../shared/constants';
+     8	import type {
+     9	  AbilityId,
+    10	  Artifact,
+    11	  DialogueSequence,
+    12	  EnemyId,
+    13	  GameProgress,
+    14	  RoomDef,
+    15	  RoomId,
+    16	  TileType,
+    17	} from '../shared/types';
+    18	
+    19	export type RoomTransition = RoomDef['transitions'][number];
+    20	
+ succeeded in 51ms:
+   261	  },
+   262	];
+   263	
+   264	const waterfallClimbTiles = createBaseRoomTiles();
+   265	fillRect(waterfallClimbTiles, 2, 8, 3, 3, 'water');
+   266	fillRect(waterfallClimbTiles, 6, 9, 3, 1, 'oneWay');
+   267	fillRect(waterfallClimbTiles, 9, 7, 3, 1, 'oneWay');
+   268	fillRect(waterfallClimbTiles, 12, 5, 3, 1, 'oneWay');
+   269	fillRect(waterfallClimbTiles, 15, 3, 2, 1, 'oneWay');
+   270	carveTransitionOpenings(waterfallClimbTiles, waterfallClimbTransitions);
+   271	
+   272	const shrineTransitions: RoomTransition[] = [
+   273	  {
+   274	    x: CENTER_EXIT_X,
+   275	    y: DEFAULT_ROOM_HEIGHT - 1,
+   276	    width: CENTER_EXIT_WIDTH,
+   277	    height: 1,
+   278	    toRoom: 'waterfallClimb',
+   279	    toX: CENTER_EXIT_X,
+   280	    toY: 1,
+ succeeded in 51ms:
+   561	  const seen = new Set<RoomId>();
+   562	  const result: RoomId[] = [];
+   563	
+   564	  for (const item of value) {
+   565	    if (isRoomId(item) && !seen.has(item)) {
+   566	      seen.add(item);
+   567	      result.push(item);
+   568	    }
+   569	  }
+   570	
+   571	  return result;
+   572	}
+   573	
+   574	function uniqueAbilityIds(value: unknown): AbilityId[] {
+   575	  if (!Array.isArray(value)) {
+   576	    return [];
+   577	  }
+   578	
+   579	  const seen = new Set<AbilityId>();
+   580	  const result: AbilityId[] = [];
+
+thinking
+**Adding line numbers to tests**
+exec
+/bin/bash -lc "nl -ba tests/levels/levels.test.ts | sed -n '1,360p' && nl -ba tests/levels/levels.test.ts | sed -n '361,760p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	
+     3	import { ROOM_MAX_HEIGHT, ROOM_MAX_WIDTH } from '../../src/shared/constants';
+     4	import type { AbilityId, GameProgress, RoomId, TileType } from '../../src/shared/types';
+     5	import {
+     6	  ARTIFACT_PLACEMENTS,
+     7	  DIALOGUE_TRIGGERS,
+     8	  LEVEL_ROOMS,
+     9	  MAIN_LEVEL_DEFINITION,
+    10	  ROOM_IDS,
+    11	  TRANSITION_GATES,
+    12	  activateSavePoint,
+    13	  attemptRoomTransition,
+    14	  canUseTransition,
+    15	  checkTransition,
+    16	  createInitialProgress,
+    17	  deserializeGameProgress,
+    18	  getArtifactAt,
+    19	  getArtifactPlacement,
+    20	  getDialogueTrigger,
+
+thinking
+**Preparing final implementation summary**
+codex
+Implemented full Rooms & Progression in pure TypeScript, including all requested gameplay logic and a 46-test Vitest suite.
+
+- Core levels module created at [src/levels/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts).
+- 7 interconnected rooms (`awakening`, `flowerBridge`, `waterfallClimb`, `shrine`, `canopyCrossing`, `templeApproach`, `bossArena`) with `TileType[][]` layouts, enemy spawns, and transitions are defined in [src/levels/index.ts:76](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:76) and [src/levels/index.ts:366](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:366).
+- Dash gate logic for Room 2 -> 5 (`flowerBridge -> canopyCrossing`) is implemented in [src/levels/index.ts:429](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:429), [src/levels/index.ts:616](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:616), and [src/levels/index.ts:740](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:740).
+- Artifact placement (`ehecatlMaskFragment` in `shrine`) is implemented in [src/levels/index.ts:441](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:441) with lookup helpers at [src/levels/index.ts:788](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:788).
+- Dialogue triggers per room are implemented in [src/levels/index.ts:450](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:450) with query helpers at [src/levels/index.ts:810](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:810).
+- Save/progress serialization + deserialization (`GameProgress`) is implemented in [src/levels/index.ts:677](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:677) and [src/levels/index.ts:819](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:819).
+- Main level definition and progress logic are exported from [src/levels/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts).
+
+Tests added at [tests/levels/levels.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/levels/levels.test.ts) with 46 test cases covering room integrity, connectivity, transitions, gate behavior, artifact placement, dialogue triggers, and save-system validation.
+
+Validation run:
+- `npm test -- tests/levels/levels.test.ts` passed (46/46)
+- `npm test` passed (209/209 total)
+- `npm run build` passed
+tokens used
+90,968
+Implemented full Rooms & Progression in pure TypeScript, including all requested gameplay logic and a 46-test Vitest suite.
+
+- Core levels module created at [src/levels/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts).
+- 7 interconnected rooms (`awakening`, `flowerBridge`, `waterfallClimb`, `shrine`, `canopyCrossing`, `templeApproach`, `bossArena`) with `TileType[][]` layouts, enemy spawns, and transitions are defined in [src/levels/index.ts:76](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:76) and [src/levels/index.ts:366](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:366).
+- Dash gate logic for Room 2 -> 5 (`flowerBridge -> canopyCrossing`) is implemented in [src/levels/index.ts:429](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:429), [src/levels/index.ts:616](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:616), and [src/levels/index.ts:740](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:740).
+- Artifact placement (`ehecatlMaskFragment` in `shrine`) is implemented in [src/levels/index.ts:441](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:441) with lookup helpers at [src/levels/index.ts:788](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:788).
+- Dialogue triggers per room are implemented in [src/levels/index.ts:450](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:450) with query helpers at [src/levels/index.ts:810](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:810).
+- Save/progress serialization + deserialization (`GameProgress`) is implemented in [src/levels/index.ts:677](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:677) and [src/levels/index.ts:819](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts:819).
+- Main level definition and progress logic are exported from [src/levels/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/levels/index.ts).
+
+Tests added at [tests/levels/levels.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/levels/levels.test.ts) with 46 test cases covering room integrity, connectivity, transitions, gate behavior, artifact placement, dialogue triggers, and save-system validation.
+
+Validation run:
+- `npm test -- tests/levels/levels.test.ts` passed (46/46)
+- `npm test` passed (209/209 total)
+- `npm run build` passed

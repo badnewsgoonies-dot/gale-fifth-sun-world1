@@ -1,0 +1,81 @@
+Original prompt: Objective: Implement Enemies & Boss logic for "Gale of the Fifth Sun" in src/enemies with four enemy AIs, 3-phase Xochipilli boss AI, unparryable flag support, room spawn management, pure TypeScript (no Phaser), and at least 40 Vitest tests in tests/enemies/.
+
+- Initialized progress tracking.
+- Confirmed no existing src/enemies directory.
+- Read shared types/constants and existing module/test conventions.
+- Next: implement enemy state machines + boss logic API, then add exhaustive tests.
+
+- Implemented `src/enemies` module:
+  - `types.ts` for enemy/boss state contracts and tick/damage/spawn interfaces.
+  - `definitions.ts` for enemy stat blocks, attack templates, and Xochipilli phase patterns.
+  - `stateMachine.ts` for creation helpers, per-enemy AI reducers, boss phase/BPM logic, damage application, and unparryable helpers.
+  - `spawns.ts` for default room spawn table and `RoomSpawnManager` lifecycle tracking.
+  - `index.ts` export surface for enemies subsystem.
+- Added enemy tests:
+  - `tests/enemies/definitions.test.ts`
+  - `tests/enemies/state-machine.test.ts`
+  - `tests/enemies/spawns.test.ts`
+- Verification:
+  - `npm test -- tests/enemies` passed (85 tests).
+  - `npm test` passed (294 tests total).
+- No Phaser usage added in `src/enemies` (pure TypeScript logic only).
+- Follow-up fix: tightened literal enemy typing in `stateMachine.ts` and added a standard-enemy test helper for strict `tsc` compatibility.
+- Additional verification:
+  - `npm run build` passed (`tsc && vite build`).
+  - Re-ran `npm test -- tests/enemies` and `npm test`; both passed.
+
+- New objective: Implement Scenes, Rendering & UI for Phaser layer (`src/scenes`, `src/render`, `src/ui`).
+- Added render module:
+  - `src/render/textureKeys.ts` with texture key constants and enemy texture mapping.
+  - `src/render/generateTextures.ts` with procedural `Graphics -> generateTexture` generation for Gale, enemies, tiles, UI, and particle textures.
+  - `src/render/tileVisuals.ts` for tile texture/tint selection logic.
+  - `src/render/roomRenderer.ts` for room tile rendering and room pixel sizing helpers.
+  - `src/render/particles.ts` for gameplay particle emitters (wind slice, dash, petals, waterfall, hit sparks).
+  - `src/render/index.ts` export surface.
+- Added UI module:
+  - `src/ui/math.ts` pure helpers for health/beat indicator math.
+  - `src/ui/HealthBar.ts`, `src/ui/BeatIndicator.ts`, `src/ui/HudOverlay.ts` HUD components.
+  - `src/ui/index.ts` export surface.
+- Added scene module:
+  - `src/scenes/keys.ts` scene keys.
+  - `src/scenes/sceneMath.ts` pure scene coordinate helpers.
+  - Implemented `BootScene`, `TitleScene`, `GameScene`, `PauseScene`, `BossIntroScene`, `MusicianScene`.
+  - `GameScene` now renders rooms from level data, follows Gale with camera, updates HUD from `BeatManager`, uses enemy state/tick helpers, handles room transitions, and triggers requested particle channels.
+  - `src/scenes/index.ts` exports all scenes and `gameConfig`.
+- Updated `src/main.ts` to instantiate Phaser `Game` with `gameConfig`.
+- Added scenes test suite (`tests/scenes/`) with 38 tests:
+  - `ui-math.test.ts` (19)
+  - `scene-math.test.ts` (10)
+  - `tile-visuals.test.ts` (9)
+- Verification:
+  - `npm test -- tests/scenes` passed (38 tests).
+  - `npm test` passed (356 tests).
+  - `npm run build` passed (`tsc && vite build`).
+- Notes/TODOs:
+  - Integration phase should wire full gameplay systems (combat/input/physics state loop) into `GameScene` beyond current implementation-layer scaffolding.
+  - Build emits a Vite chunk-size warning due Phaser bundle size; optional future split/manualChunks optimization.
+
+- New objective: Integrate all systems and finalize the main game loop.
+- Replaced `src/scenes/GameScene.ts` with a systems-driven integration loop:
+  - Added `AudioManager`, `BeatManager`, `PhysicsEngine`, `InputStateManager`, and `CombatEngine` wiring.
+  - Update pipeline now runs beat/audio updates, input state update, enemy AI tick, physics step, combat resolution, HUD sync, and room transitions.
+  - Added combat event SFX routing (wind slice, dash, parry success/fail, player hit, enemy hit/death, boss phase shift, perfect beat cue).
+  - HUD now updates from combat health state and beat visual timing every frame.
+  - Added debug hooks: `window.render_game_to_text` and `window.advanceTime(ms)` for deterministic test stepping.
+- Added `src/main.ts` and now instantiate Phaser `Game` from `gameConfig` exported by `src/scenes/index.ts`.
+- Added integration test:
+  - `tests/integration/systems-integration.test.ts`
+  - Verifies core systems instantiate together and execute a minimal step sequence without throwing.
+- Next: run tests/build, then run the Playwright web-game client loop for smoke validation if available.
+- Verification results:
+  - `npm test -- tests/integration/systems-integration.test.ts` passed.
+  - `npm run build` passed.
+  - Full `npm test` passed.
+- Web-game skill smoke-loop blockers in this sandbox:
+  - `npm run dev -- --host 127.0.0.1 --port 4173` fails with `listen EPERM` (sandbox disallows opening local listener socket).
+  - Playwright client script fails because `playwright` package is not installed in this environment.
+- Follow-up polish:
+  - Added one-shot defeat guard in `GameScene.finalizeEnemyDefeat` to prevent repeated death handling/SFX while fade tween runs.
+  - Re-verified with `npm run build` and `npm test -- tests/integration/systems-integration.test.ts`.
+- Final regression check:
+  - Re-ran full `npm test` after the defeat-guard patch; all tests pass (357/357).

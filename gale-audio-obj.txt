@@ -1,0 +1,20 @@
+Objective: Implement Audio System for "Gale of the Fifth Sun".
+
+You own the `src/audio/` directory.
+
+Core requirements:
+1. This module synthesizes all audio using Web Audio API or Phaser's audio logic (programmatic).
+2. Adaptive music system:
+   - Base layer: rhythmic percussion synced to the Beat Manager.
+   - Ambient layer: wind, bird calls, waterfall.
+   - Flute layer: initially OFF. Turned ON permanently after boss defeat.
+   - Boss music: 3 phases (110, 125, 140 BPM) with increasing intensity (percussion -> +bass -> +full).
+3. Synthesize at least 18 SFX programmatically:
+   - Wind Slice (whoosh, 4 variations)
+   - Dash, Jump, Land, Parry (success/fail), Player hit
+   - Enemy hits/deaths (Sprite, Lasher, Sentinel, Bird)
+   - Boss phase change, Artifact pickup, Save point chime, Perfect beat chime.
+4. Export an `AudioManager` that other systems can call to trigger these sounds and update music layers.
+5. Write at least 20 unit tests in `tests/audio/` using Vitest (you can mock AudioContext if needed).
+
+Export the main audio manager from `src/audio/index.ts`.

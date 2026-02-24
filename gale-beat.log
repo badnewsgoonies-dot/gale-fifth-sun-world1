@@ -1,0 +1,5673 @@
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce1-8b06-7ff1-9e21-7bf66e6ce4d9
+--------
+user
+Objective: Implement the Beat Manager for "Gale of the Fifth Sun".
+
+You own the `src/beat/` directory.
+
+Core requirements:
+1. Implement precise beat tracking synced to `AudioContext.currentTime` (or a similar high-precision timestamp).
+2. `getTimingAccuracy(timestamp): TimingResult` method.
+3. Beat event emitter (a simple pub/sub pattern for beat events).
+4. Measure tracking (beat 1/2/3/4 within 4/4 time).
+5. BPM change support (for boss phase transitions).
+6. Latency calibration offset support (user-adjustable).
+7. Visual timing export method (export how far we are to the next beat for the UI indicator).
+8. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+9. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+10. Write at least 20 unit tests using Vitest in `tests/beat/`.
+
+Export the main beat manager from `src/beat/index.ts`.
+deprecated: `collab` is deprecated. Use `[features].multi_agent` instead.
+  Enable it with `--enable multi_agent` or `[features].multi_agent` in config.toml. See https://github.com/openai/codex/blob/main/docs/config.md#feature-flags for details.
+mcp: codex_apps starting
+mcp: memory starting
+mcp: shellui starting
+mcp: codex_apps ready
+mcp: memory ready
+mcp: shellui ready
+mcp startup: ready: codex_apps, memory, shellui
+
+thinking
+**Acknowledging request and planning inspection**
+codex
+I’m going to inspect the current `src/shared` types/constants and the existing `src/beat` + `tests/beat` structure first, then I’ll implement the beat manager to match those contracts exactly and add a full Vitest test suite.
+
+thinking
+**Listing project files**
+exec
+/bin/bash -lc 'rg --files' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+Total output lines: 3265
+
+gale-physics.log
+gale-input-obj.txt
+gale-input.log
+index.html
+gale-combat-obj.txt
+dist/index.html
+dist/assets/index-CPx7o3UC.js
+gale-beat.log
+node_modules/source-map-js/README.md
+node_modules/source-map-js/LICENSE
+node_modules/source-map-js/lib/source-map-consumer.d.ts
+node_modules/source-map-js/lib/base64-vlq.js
+node_modules/source-map-js/lib/source-map-generator.js
+node_modules/source-map-js/lib/source-map-consumer.js
+node_modules/source-map-js/lib/binary-search.js
+node_modules/source-map-js/lib/source-node.js
+node_modules/source-map-js/lib/mapping-list.js
+node_modules/source-map-js/lib/source-map-generator.d.ts
+
+thinking
+**Narrowing file search to src and tests**
+exec
+/bin/bash -lc 'rg --files src tests' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+src/main.ts
+src/shared/types.ts
+src/shared/constants.ts
+
+thinking
+**Identifying missing tests and shared types**
+codex
+I’ve confirmed the project is minimal right now, so next I’m pulling in `src/shared/types.ts` and `src/shared/constants.ts` to implement the beat logic strictly against existing contracts before creating `src/beat` and `tests/beat`.
+exec
+/bin/bash -lc "sed -n '1,240p' src/shared/types.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,240p' src/shared/constants.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,240p' src/main.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+
+export type TimingRating = 'perfect' | 'close' | 'miss';
+
+export interface BeatEvent {
+  beatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+  timestamp: number;
+}
+
+export interface TimingResult {
+  rating: TimingRating;
+  offsetMs: number;
+}
+
+export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+
+export interface DamageEvent {
+  source: string;
+  target: string;
+ succeeded in 50ms:
+// Physics
+export const GRAVITY = 980;
+export const PLAYER_SPEED = 300;
+export const JUMP_VELOCITY = -520;
+export const WALL_SLIDE_SPEED = 60;
+export const WALL_JUMP_X = 350;
+export const WALL_JUMP_Y = -480;
+export const DASH_SPEED = 600;
+export const DASH_DURATION = 150; // ms
+
+// Timing
+export const BEAT_BPM_DEFAULT = 120;
+export const PERFECT_WINDOW = 50;   // ms
+export const CLOSE_WINDOW = 150;    // ms
+export const HIT_MERCY_IFRAME = 200; // ms
+
+// Dash iframes by timing
+export const DASH_IFRAME_MISS = 0;
+export const DASH_IFRAME_CLOSE = 100;
+export const DASH_IFRAME_PERFECT = 250;
+ succeeded in 50ms:
+// Entry point for Vite
+console.log('Gale of the Fifth Sun - Game started');
+
+thinking
+**Designing beat manager API**
+exec
+/bin/bash -lc 'cat package.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat tsconfig.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat tsconfig.node.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+{"name":"gale-fifth-sun","private":true,"version":"0.0.0","type":"module","scripts":{"dev":"vite","build":"tsc && vite build","preview":"vite preview","test":"vitest run"},"dependencies":{"phaser":"^3.90.0"},"devDependencies":{"@types/node":"^25.3.0","typescript":"^5.9.3","vite":"^7.3.1","vitest":"^4.0.18"}}
+ succeeded in 51ms:
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+ succeeded in 51ms:
+{"compilerOptions": {"composite": true, "skipLibCheck": true, "module": "ESNext", "moduleResolution": "bundler", "allowSyntheticDefaultImports": true}}
+
+
+thinking
+**Designing precise beat manager**
+thinking
+**Planning comprehensive beat manager tests and types**
+codex
+I’ve got the contract and constants mapped out, and I’m about to create `src/beat/BeatManager.ts` plus `src/beat/index.ts` with tempo segments, beat pub/sub, measure tracking, BPM transitions, latency calibration, and visual timing export. After that I’ll add a 20+ test Vitest suite.
+
+thinking
+**Designing robust timing calculations**
+file update
+A /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
+import type { BeatEvent, TimingResult } from '../shared/types';
+
+export interface BeatManagerOptions {
+  bpm?: number;
+  startTime?: number;
+  latencyOffsetMs?: number;
+  getCurrentTime?: () => number;
+}
+
+export interface VisualTimingExport {
+  msToNextBeat: number;
+  beatProgress: number;
+  currentBeatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+}
+
+export type BeatListener = (event: BeatEvent) => void;
+
+interface TempoSegment {
+  startTime: number;
+  bpm: number;
+  startBeatPosition: number;
+}
+
+const FLOAT_EPSILON = 1e-9;
+const MS_PER_SECOND = 1000;
+
+const defaultClock = (): number => {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now() / MS_PER_SECOND;
+  }
+
+  return Date.now() / MS_PER_SECOND;
+};
+
+const assertPositiveFinite = (value: number, label: string): void => {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${label} must be a finite number greater than 0.`);
+  }
+};
+
+const assertFinite = (value: number, label: string): void => {
+  if (!Number.isFinite(value)) {
+    throw new Error(`${label} must be a finite number.`);
+  }
+};
+
+const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
+  const normalized = ((beatIndex % 4) + 4) % 4;
+  return (normalized + 1) as 1 | 2 | 3 | 4;
+};
+
+export class BeatManager {
+  private readonly getCurrentTimeFn: () => number;
+
+  private readonly listeners = new Set<BeatListener>();
+
+  private readonly tempoSegments: TempoSegment[];
+
+  private latencyOffsetMs: number;
+
+  private lastEmittedBeatIndex: number;
+
+  constructor(options: BeatManagerOptions = {}) {
+    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
+    const startTime = options.startTime ?? 0;
+    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
+
+    assertPositiveFinite(bpm, 'bpm');
+    assertFinite(startTime, 'startTime');
+    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
+
+    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
+    this.latencyOffsetMs = latencyOffsetMs;
+    this.tempoSegments = [
+      {
+        startTime,
+        bpm,
+        startBeatPosition: 0,
+      },
+    ];
+    this.lastEmittedBeatIndex = -1;
+  }
+
+  subscribe(listener: BeatListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  onBeat(listener: BeatListener): () => void {
+    return this.subscribe(listener);
+  }
+
+  unsubscribe(listener: BeatListener): void {
+    this.listeners.delete(listener);
+  }
+
+  update(timestamp: number = this.getCurrentTimeFn()): void {
+    assertFinite(timestamp, 'timestamp');
+
+    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
+
+    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
+      return;
+    }
+
+    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
+      const event: BeatEvent = {
+        beatNumber: beatIndex + 1,
+        measureBeat: normalizeMeasureBeat(beatIndex),
+        timestamp: this.getTimeForBeatPosition(beatIndex),
+      };
+
+      for (const listener of [...this.listeners]) {
+        listener(event);
+      }
+    }
+
+    this.lastEmittedBeatIndex = currentBeatIndex;
+  }
+
+  getTimingAccuracy(timestamp: number): TimingResult {
+    assertFinite(timestamp, 'timestamp');
+
+    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
+    const beatPosition = this.getBeatPosition(adjustedTimestamp);
+    const nearestBeatPosition = Math.round(beatPosition);
+    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
+    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
+    const absoluteOffsetMs = Math.abs(offsetMs);
+
+    if (absoluteOffsetMs <= PERFECT_WINDOW) {
+      return { rating: 'perfect', offsetMs };
+    }
+
+    if (absoluteOffsetMs <= CLOSE_WINDOW) {
+      return { rating: 'close', offsetMs };
+    }
+
+    return { rating: 'miss', offsetMs };
+  }
+
+  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
+    assertFinite(timestamp, 'timestamp');
+    return Math.floor(this.getBeatPosition(timestamp)) + 1;
+  }
+
+  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
+    assertFinite(timestamp, 'timestamp');
+    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
+  }
+
+  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
+    assertPositiveFinite(bpm, 'bpm');
+    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
+
+    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
+    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
+      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
+    }
+
+    const beatPosition = this.getBeatPosition(effectiveTimestamp);
+    const currentBpm = this.getBpm(effectiveTimestamp);
+    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
+      return;
+    }
+
+    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
+      lastSegment.bpm = bpm;
+      lastSegment.startBeatPosition = beatPosition;
+      return;
+    }
+
+    this.tempoSegments.push({
+      startTime: effectiveTimestamp,
+      bpm,
+      startBeatPosition: beatPosition,
+    });
+  }
+
+  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
+    assertFinite(timestamp, 'timestamp');
+    return this.getSegmentByTime(timestamp).bpm;
+  }
+
+  setLatencyOffsetMs(offsetMs: number): void {
+    assertFinite(offsetMs, 'offsetMs');
+    this.latencyOffsetMs = offsetMs;
+  }
+
+  getLatencyOffsetMs(): number {
+    return this.latencyOffsetMs;
+  }
+
+  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
+    assertFinite(timestamp, 'timestamp');
+
+    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
+    const beatPosition = this.getBeatPosition(adjustedTimestamp);
+    const roundedBeatPosition = Math.round(beatPosition);
+    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
+    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
+    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
+    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
+    const rawProgress = beatPosition - Math.floor(beatPosition);
+    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
+
+    return {
+      msToNextBeat,
+      beatProgress,
+      currentBeatNumber: Math.floor(beatPosition) + 1,
+      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
+    };
+  }
+
+  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
+    return this.getVisualTiming(timestamp);
+  }
+
+  private applyLatencyOffset(timestamp: number): number {
+    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
+  }
+
+  private getBeatPosition(timestamp: number): number {
+    const segment = this.getSegmentByTime(timestamp);
+    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
+  }
+
+  private getTimeForBeatPosition(beatPosition: number): number {
+    const segment = this.getSegmentByBeatPosition(beatPosition);
+    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
+  }
+
+  private getBeatDurationSeconds(bpm: number): number {
+    return 60 / bpm;
+  }
+
+  private getSegmentByTime(timestamp: number): TempoSegment {
+    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
+      const segment = this.tempoSegments[index];
+      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
+        return segment;
+      }
+    }
+
+    return this.tempoSegments[0];
+  }
+
+  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
+    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
+      const segment = this.tempoSegments[index];
+      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
+        return segment;
+      }
+    }
+
+    return this.tempoSegments[0];
+  }
+}
+
+export default BeatManager;
+apply_patch(auto_approved=true) exited 0 in 16ms:
+Success. Updated the following files:
+A /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+
+
+thinking
+**Planning index file creation**
+file update
+A /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+export { BeatManager } from './BeatManager';
+export { default } from './BeatManager';
+export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+apply_patch(auto_approved=true) exited 0 in 16ms:
+Success. Updated the following files:
+A /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+
+
+thinking
+**Planning comprehensive beat manager tests**
+codex
+I’m now adding a comprehensive Vitest suite in `tests/beat` (well over 20 tests) to lock down beat precision, event emission, measure counting, BPM transitions, latency calibration, and visual timing output behavior.
+file update
+A /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+import { describe, expect, it } from 'vitest';
+import { BeatManager } from '../../src/beat';
+import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
+import type { BeatEvent } from '../../src/shared/types';
+
+describe('BeatManager', () => {
+  it('uses the shared default BPM', () => {
+    const manager = new BeatManager();
+
+    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
+  });
+
+  it('supports custom constructor options', () => {
+    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
+
+    expect(manager.getBpm(10)).toBe(90);
+    expect(manager.getCurrentBeat(10)).toBe(1);
+    expect(manager.getLatencyOffsetMs()).toBe(24);
+  });
+
+  it('throws for invalid constructor BPM', () => {
+    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
+  });
+
+  it('returns perfect timing on an exact beat', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const result = manager.getTimingAccuracy(1);
+
+    expect(result.rating).toBe('perfect');
+    expect(result.offsetMs).toBeCloseTo(0, 10);
+  });
+
+  it('returns close timing inside the close window but outside perfect', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const lateByMs = PERFECT_WINDOW + 10;
+    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
+
+    expect(result.rating).toBe('close');
+    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
+  });
+
+  it('returns miss timing outside the close window', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const lateByMs = CLOSE_WINDOW + 10;
+    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
+
+    expect(result.rating).toBe('miss');
+    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
+  });
+
+  it('returns a negative offset for early input', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const result = manager.getTimingAccuracy(0.97);
+
+    expect(result.offsetMs).toBeLessThan(0);
+  });
+
+  it('returns a positive offset for late input', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const result = manager.getTimingAccuracy(1.03);
+
+    expect(result.offsetMs).toBeGreaterThan(0);
+  });
+
+  it('applies latency calibration to timing checks', () => {
+    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
+    const result = manager.getTimingAccuracy(0.95);
+
+    expect(result.rating).toBe('perfect');
+    expect(result.offsetMs).toBeCloseTo(0, 8);
+  });
+
+  it('supports updating latency calibration at runtime', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    manager.setLatencyOffsetMs(-30);
+
+    expect(manager.getLatencyOffsetMs()).toBe(-30);
+  });
+
+  it('emits beat events in order', () => {
+    const manager = new BeatManager({ bpm: 60 });
+    const beats: BeatEvent[] = [];
+
+    manager.subscribe((event) => beats.push(event));
+    manager.update(0);
+    manager.update(2.2);
+
+    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
+    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
+  });
+
+  it('stops emitting to an unsubscribed listener', () => {
+    const manager = new BeatManager({ bpm: 60 });
+    const beats: BeatEvent[] = [];
+
+    const off = manager.subscribe((event) => beats.push(event));
+    manager.update(0);
+    off();
+    manager.update(2);
+
+    expect(beats).toHaveLength(1);
+    expect(beats[0].beatNumber).toBe(1);
+  });
+
+  it('supports the onBeat alias', () => {
+    const manager = new BeatManager({ bpm: 60 });
+    const beats: BeatEvent[] = [];
+
+    manager.onBeat((event) => beats.push(event));
+    manager.update(1.01);
+
+    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
+  });
+
+  it('cycles measure beats in 4/4', () => {
+    const manager = new BeatManager({ bpm: 60 });
+    const measureBeats: Array<1 | 2 | 3 | 4> = [];
+
+    manager.subscribe((event) => measureBeats.push(event.measureBeat));
+    manager.update(4.1);
+
+    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
+  });
+
+  it('does not emit duplicate beat events for repeated timestamps', () => {
+    const manager = new BeatManager({ bpm: 60 });
+    const beats: BeatEvent[] = [];
+
+    manager.subscribe((event) => beats.push(event));
+    manager.update(1.4);
+    manager.update(1.49);
+
+    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
+  });
+
+  it('tracks current measure beat from timestamp', () => {
+    const manager = new BeatManager({ bpm: 120 });
+
+    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
+  });
+
+  it('changes beat spacing after a BPM transition', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    manager.setBpm(60, 1);
+
+    const visual = manager.getVisualTiming(1.5);
+    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
+  });
+
+  it('preserves beat continuity when BPM changes', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    manager.setBpm(60, 1);
+
+    expect(manager.getCurrentBeat(1)).toBe(3);
+    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
+  });
+
+  it('throws if BPM changes are added in the past', () => {
+    const manager = new BeatManager({ bpm: 120 });
+
+    manager.setBpm(100, 2);
+    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
+  });
+
+  it('ignores BPM changes when the new BPM matches current BPM', () => {
+    const manager = new BeatManager({ bpm: 120 });
+
+    manager.setBpm(120, 1);
+    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
+  });
+
+  it('returns the correct BPM at different timeline points', () => {
+    const manager = new BeatManager({ bpm: 120 });
+
+    manager.setBpm(90, 2);
+    manager.setBpm(150, 4);
+
+    expect(manager.getBpm(1.9)).toBe(120);
+    expect(manager.getBpm(2)).toBe(90);
+    expect(manager.getBpm(3.5)).toBe(90);
+    expect(manager.getBpm(4)).toBe(150);
+  });
+
+  it('exports visual timing for UI beat indicators', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const visual = manager.getVisualTiming(1.25);
+
+    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
+    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
+    expect(visual.currentBeatNumber).toBe(3);
+    expect(visual.measureBeat).toBe(3);
+  });
+
+  it('returns zero ms-to-next on exact beats', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    const visual = manager.getVisualTiming(1.5);
+
+    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
+    expect(visual.beatProgress).toBeCloseTo(0, 8);
+  });
+
+  it('keeps visual timing aligned with latency calibration', () => {
+    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
+    const visual = manager.getVisualTiming(1.25);
+
+    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
+  });
+
+  it('supports exportVisualTiming as an alias', () => {
+    const manager = new BeatManager({ bpm: 120 });
+
+    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
+  });
+
+  it('updates current beat correctly across a BPM change', () => {
+    const manager = new BeatManager({ bpm: 120 });
+    manager.setBpm(60, 1);
+
+    expect(manager.getCurrentBeat(1.9)).toBe(3);
+    expect(manager.getCurrentBeat(2.1)).toBe(4);
+  });
+
+  it('uses the provided high-precision clock when update is called without a timestamp', () => {
+    let now = 0;
+    const manager = new BeatManager({
+      bpm: 60,
+      getCurrentTime: () => now,
+    });
+    const beats: BeatEvent[] = [];
+
+    manager.subscribe((event) => beats.push(event));
+    manager.update();
+    now = 1.1;
+    manager.update();
+
+    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
+  });
+
+  it('supports a non-zero timeline anchor', () => {
+    const manager = new BeatManager({ bpm: 120, startTime: 10 });
+
+    expect(manager.getCurrentBeat(10)).toBe(1);
+    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
+  });
+});
+apply_patch(auto_approved=true) exited 0 in 15ms:
+Success. Updated the following files:
+A /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+codex
+Implementation and tests are in place. I’m running the Vitest suite now to verify behavior and fix any edge-case mismatches before I report back.
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 658ms:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 13ms
+
+ Test Files  1 passed (1)
+      Tests  28 passed (28)
+   Start at  18:45:28
+   Duration  290ms (transform 113ms, setup 0ms, import 137ms, tests 13ms, environment 0ms)
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+
+thinking
+**Verifying build with compile check**
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 1.83s:
+vite v7.3.1 building client environment for production...
+transforming...
+✓ 3 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                0.33 kB │ gzip: 0.25 kB
+dist/assets/index-CPx7o3UC.js  0.76 kB │ gzip: 0.43 kB
+✓ built in 93ms
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+
+thinking
+**Checking git status**
+codex
+Tests and TypeScript build both pass. I’m doing a quick status check and then I’ll summarize exactly what was added and where.
+exec
+/bin/bash -lc 'git status --short' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 128 in 51ms:
+fatal: not a git repository (or any of the parent directories): .git
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+
+thinking
+**Preparing file inspection strategy**
+exec
+/bin/bash -lc "nl -ba src/beat/BeatManager.ts | sed -n '1,320p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'nl -ba src/beat/index.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "nl -ba tests/beat/BeatManager.test.ts | sed -n '1,360p'" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+     1	export { BeatManager } from './BeatManager';
+     2	export { default } from './BeatManager';
+     3	export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+ succeeded in 51ms:
+     1	import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
+     2	import type { BeatEvent, TimingResult } from '../shared/types';
+     3	
+     4	export interface BeatManagerOptions {
+     5	  bpm?: number;
+     6	  startTime?: number;
+     7	  latencyOffsetMs?: number;
+     8	  getCurrentTime?: () => number;
+     9	}
+    10	
+    11	export interface VisualTimingExport {
+    12	  msToNextBeat: number;
+    13	  beatProgress: number;
+    14	  currentBeatNumber: number;
+    15	  measureBeat: 1 | 2 | 3 | 4;
+    16	}
+    17	
+    18	export type BeatListener = (event: BeatEvent) => void;
+    19	
+    20	interface TempoSegment {
+ succeeded in 50ms:
+     1	import { describe, expect, it } from 'vitest';
+     2	import { BeatManager } from '../../src/beat';
+     3	import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
+     4	import type { BeatEvent } from '../../src/shared/types';
+     5	
+     6	describe('BeatManager', () => {
+     7	  it('uses the shared default BPM', () => {
+     8	    const manager = new BeatManager();
+     9	
+    10	    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
+    11	  });
+    12	
+    13	  it('supports custom constructor options', () => {
+    14	    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
+    15	
+    16	    expect(manager.getBpm(10)).toBe(90);
+    17	    expect(manager.getCurrentBeat(10)).toBe(1);
+    18	    expect(manager.getLatencyOffsetMs()).toBe(24);
+    19	  });
+    20	
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+
+thinking
+**Summarizing final implementation and tests**
+codex
+Implemented the Beat Manager end-to-end in pure TypeScript with all required features.
+
+- Added [src/beat/BeatManager.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts):  
+  - High-precision timeline driven by `AudioContext.currentTime`-style seconds timestamps
+  - `getTimingAccuracy(timestamp): TimingResult` using `PERFECT_WINDOW` / `CLOSE_WINDOW`
+  - Beat pub/sub emitter (`subscribe`, `onBeat`, `unsubscribe`) + `update(...)` dispatch
+  - 4/4 measure tracking (`measureBeat` 1/2/3/4)
+  - BPM transition support with continuous beat phase (`setBpm`)
+  - Latency calibration offset support in ms (`setLatencyOffsetMs`, `getLatencyOffsetMs`)
+  - UI timing export (`getVisualTiming`, `exportVisualTiming`) including `msToNextBeat`
+  - Uses shared types/constants only (`BeatEvent`, `TimingResult`, `BEAT_BPM_DEFAULT`, etc.)
+  - No Phaser imports
+
+- Added [src/beat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts): main beat manager exports.
+
+- Added [tests/beat/BeatManager.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts): 28 Vitest unit tests (requirement was at least 20).
+
+Verification run:
+- `npm test` passed (`28` tests)
+- `npm run build` passed
+
+Assumption used consistently: timestamps are in seconds (matching `AudioContext.currentTime`), while latency calibration is in milliseconds.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cce487d64e25ffdbb763d0fedb8c31c35b846ce
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts
+@@ -0,0 +1,264 @@
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../shared/constants';
++import type { BeatEvent, TimingResult } from '../shared/types';
++
++export interface BeatManagerOptions {
++  bpm?: number;
++  startTime?: number;
++  latencyOffsetMs?: number;
++  getCurrentTime?: () => number;
++}
++
++export interface VisualTimingExport {
++  msToNextBeat: number;
++  beatProgress: number;
++  currentBeatNumber: number;
++  measureBeat: 1 | 2 | 3 | 4;
++}
++
++export type BeatListener = (event: BeatEvent) => void;
++
++interface TempoSegment {
++  startTime: number;
++  bpm: number;
++  startBeatPosition: number;
++}
++
++const FLOAT_EPSILON = 1e-9;
++const MS_PER_SECOND = 1000;
++
++const defaultClock = (): number => {
++  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
++    return performance.now() / MS_PER_SECOND;
++  }
++
++  return Date.now() / MS_PER_SECOND;
++};
++
++const assertPositiveFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value) || value <= 0) {
++    throw new Error(`${label} must be a finite number greater than 0.`);
++  }
++};
++
++const assertFinite = (value: number, label: string): void => {
++  if (!Number.isFinite(value)) {
++    throw new Error(`${label} must be a finite number.`);
++  }
++};
++
++const normalizeMeasureBeat = (beatIndex: number): 1 | 2 | 3 | 4 => {
++  const normalized = ((beatIndex % 4) + 4) % 4;
++  return (normalized + 1) as 1 | 2 | 3 | 4;
++};
++
++export class BeatManager {
++  private readonly getCurrentTimeFn: () => number;
++
++  private readonly listeners = new Set<BeatListener>();
++
++  private readonly tempoSegments: TempoSegment[];
++
++  private latencyOffsetMs: number;
++
++  private lastEmittedBeatIndex: number;
++
++  constructor(options: BeatManagerOptions = {}) {
++    const bpm = options.bpm ?? BEAT_BPM_DEFAULT;
++    const startTime = options.startTime ?? 0;
++    const latencyOffsetMs = options.latencyOffsetMs ?? 0;
++
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(startTime, 'startTime');
++    assertFinite(latencyOffsetMs, 'latencyOffsetMs');
++
++    this.getCurrentTimeFn = options.getCurrentTime ?? defaultClock;
++    this.latencyOffsetMs = latencyOffsetMs;
++    this.tempoSegments = [
++      {
++        startTime,
++        bpm,
++        startBeatPosition: 0,
++      },
++    ];
++    this.lastEmittedBeatIndex = -1;
++  }
++
++  subscribe(listener: BeatListener): () => void {
++    this.listeners.add(listener);
++    return () => {
++      this.listeners.delete(listener);
++    };
++  }
++
++  onBeat(listener: BeatListener): () => void {
++    return this.subscribe(listener);
++  }
++
++  unsubscribe(listener: BeatListener): void {
++    this.listeners.delete(listener);
++  }
++
++  update(timestamp: number = this.getCurrentTimeFn()): void {
++    assertFinite(timestamp, 'timestamp');
++
++    const currentBeatIndex = Math.floor(this.getBeatPosition(timestamp));
++
++    if (currentBeatIndex <= this.lastEmittedBeatIndex) {
++      return;
++    }
++
++    for (let beatIndex = this.lastEmittedBeatIndex + 1; beatIndex <= currentBeatIndex; beatIndex += 1) {
++      const event: BeatEvent = {
++        beatNumber: beatIndex + 1,
++        measureBeat: normalizeMeasureBeat(beatIndex),
++        timestamp: this.getTimeForBeatPosition(beatIndex),
++      };
++
++      for (const listener of [...this.listeners]) {
++        listener(event);
++      }
++    }
++
++    this.lastEmittedBeatIndex = currentBeatIndex;
++  }
++
++  getTimingAccuracy(timestamp: number): TimingResult {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const nearestBeatPosition = Math.round(beatPosition);
++    const nearestBeatTimestamp = this.getTimeForBeatPosition(nearestBeatPosition);
++    const offsetMs = (adjustedTimestamp - nearestBeatTimestamp) * MS_PER_SECOND;
++    const absoluteOffsetMs = Math.abs(offsetMs);
++
++    if (absoluteOffsetMs <= PERFECT_WINDOW) {
++      return { rating: 'perfect', offsetMs };
++    }
++
++    if (absoluteOffsetMs <= CLOSE_WINDOW) {
++      return { rating: 'close', offsetMs };
++    }
++
++    return { rating: 'miss', offsetMs };
++  }
++
++  getCurrentBeat(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return Math.floor(this.getBeatPosition(timestamp)) + 1;
++  }
++
++  getCurrentMeasureBeat(timestamp: number = this.getCurrentTimeFn()): 1 | 2 | 3 | 4 {
++    assertFinite(timestamp, 'timestamp');
++    return normalizeMeasureBeat(Math.floor(this.getBeatPosition(timestamp)));
++  }
++
++  setBpm(bpm: number, effectiveTimestamp: number = this.getCurrentTimeFn()): void {
++    assertPositiveFinite(bpm, 'bpm');
++    assertFinite(effectiveTimestamp, 'effectiveTimestamp');
++
++    const lastSegment = this.tempoSegments[this.tempoSegments.length - 1];
++    if (effectiveTimestamp + FLOAT_EPSILON < lastSegment.startTime) {
++      throw new Error('effectiveTimestamp cannot be earlier than the latest BPM change.');
++    }
++
++    const beatPosition = this.getBeatPosition(effectiveTimestamp);
++    const currentBpm = this.getBpm(effectiveTimestamp);
++    if (Math.abs(currentBpm - bpm) <= FLOAT_EPSILON) {
++      return;
++    }
++
++    if (Math.abs(effectiveTimestamp - lastSegment.startTime) <= FLOAT_EPSILON) {
++      lastSegment.bpm = bpm;
++      lastSegment.startBeatPosition = beatPosition;
++      return;
++    }
++
++    this.tempoSegments.push({
++      startTime: effectiveTimestamp,
++      bpm,
++      startBeatPosition: beatPosition,
++    });
++  }
++
++  getBpm(timestamp: number = this.getCurrentTimeFn()): number {
++    assertFinite(timestamp, 'timestamp');
++    return this.getSegmentByTime(timestamp).bpm;
++  }
++
++  setLatencyOffsetMs(offsetMs: number): void {
++    assertFinite(offsetMs, 'offsetMs');
++    this.latencyOffsetMs = offsetMs;
++  }
++
++  getLatencyOffsetMs(): number {
++    return this.latencyOffsetMs;
++  }
++
++  getVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    assertFinite(timestamp, 'timestamp');
++
++    const adjustedTimestamp = this.applyLatencyOffset(timestamp);
++    const beatPosition = this.getBeatPosition(adjustedTimestamp);
++    const roundedBeatPosition = Math.round(beatPosition);
++    const isExactlyOnBeat = Math.abs(beatPosition - roundedBeatPosition) <= FLOAT_EPSILON;
++    const nextBeatPosition = isExactlyOnBeat ? roundedBeatPosition : Math.floor(beatPosition) + 1;
++    const nextBeatTimestamp = this.getTimeForBeatPosition(nextBeatPosition);
++    const msToNextBeat = Math.max(0, (nextBeatTimestamp - adjustedTimestamp) * MS_PER_SECOND);
++    const rawProgress = beatPosition - Math.floor(beatPosition);
++    const beatProgress = rawProgress < 0 ? rawProgress + 1 : rawProgress;
++
++    return {
++      msToNextBeat,
++      beatProgress,
++      currentBeatNumber: Math.floor(beatPosition) + 1,
++      measureBeat: normalizeMeasureBeat(Math.floor(beatPosition)),
++    };
++  }
++
++  exportVisualTiming(timestamp: number = this.getCurrentTimeFn()): VisualTimingExport {
++    return this.getVisualTiming(timestamp);
++  }
++
++  private applyLatencyOffset(timestamp: number): number {
++    return timestamp + this.latencyOffsetMs / MS_PER_SECOND;
++  }
++
++  private getBeatPosition(timestamp: number): number {
++    const segment = this.getSegmentByTime(timestamp);
++    return segment.startBeatPosition + (timestamp - segment.startTime) / this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getTimeForBeatPosition(beatPosition: number): number {
++    const segment = this.getSegmentByBeatPosition(beatPosition);
++    return segment.startTime + (beatPosition - segment.startBeatPosition) * this.getBeatDurationSeconds(segment.bpm);
++  }
++
++  private getBeatDurationSeconds(bpm: number): number {
++    return 60 / bpm;
++  }
++
++  private getSegmentByTime(timestamp: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (timestamp + FLOAT_EPSILON >= segment.startTime) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++
++  private getSegmentByBeatPosition(beatPosition: number): TempoSegment {
++    for (let index = this.tempoSegments.length - 1; index >= 0; index -= 1) {
++      const segment = this.tempoSegments[index];
++      if (beatPosition + FLOAT_EPSILON >= segment.startBeatPosition) {
++        return segment;
++      }
++    }
++
++    return this.tempoSegments[0];
++  }
++}
++
++export default BeatManager;
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..531993a0261adfc4e1481f8ce40eff4bd7a0d800
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts
+@@ -0,0 +1,3 @@
++export { BeatManager } from './BeatManager';
++export { default } from './BeatManager';
++export type { BeatListener, BeatManagerOptions, VisualTimingExport } from './BeatManager';
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d4b021e5c180ef9d7f7b51a6fc9a9e5fe18d861
+--- /dev/null
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts
+@@ -0,0 +1,245 @@
++import { describe, expect, it } from 'vitest';
++import { BeatManager } from '../../src/beat';
++import { BEAT_BPM_DEFAULT, CLOSE_WINDOW, PERFECT_WINDOW } from '../../src/shared/constants';
++import type { BeatEvent } from '../../src/shared/types';
++
++describe('BeatManager', () => {
++  it('uses the shared default BPM', () => {
++    const manager = new BeatManager();
++
++    expect(manager.getBpm(0)).toBe(BEAT_BPM_DEFAULT);
++  });
++
++  it('supports custom constructor options', () => {
++    const manager = new BeatManager({ bpm: 90, startTime: 10, latencyOffsetMs: 24 });
++
++    expect(manager.getBpm(10)).toBe(90);
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getLatencyOffsetMs()).toBe(24);
++  });
++
++  it('throws for invalid constructor BPM', () => {
++    expect(() => new BeatManager({ bpm: 0 })).toThrowError(/bpm/i);
++  });
++
++  it('returns perfect timing on an exact beat', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 10);
++  });
++
++  it('returns close timing inside the close window but outside perfect', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = PERFECT_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('close');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns miss timing outside the close window', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const lateByMs = CLOSE_WINDOW + 10;
++    const result = manager.getTimingAccuracy(1 + lateByMs / 1000);
++
++    expect(result.rating).toBe('miss');
++    expect(result.offsetMs).toBeCloseTo(lateByMs, 8);
++  });
++
++  it('returns a negative offset for early input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(0.97);
++
++    expect(result.offsetMs).toBeLessThan(0);
++  });
++
++  it('returns a positive offset for late input', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const result = manager.getTimingAccuracy(1.03);
++
++    expect(result.offsetMs).toBeGreaterThan(0);
++  });
++
++  it('applies latency calibration to timing checks', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 50 });
++    const result = manager.getTimingAccuracy(0.95);
++
++    expect(result.rating).toBe('perfect');
++    expect(result.offsetMs).toBeCloseTo(0, 8);
++  });
++
++  it('supports updating latency calibration at runtime', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setLatencyOffsetMs(-30);
++
++    expect(manager.getLatencyOffsetMs()).toBe(-30);
++  });
++
++  it('emits beat events in order', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    manager.update(2.2);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2, 3]);
++    expect(beats.map((event) => event.timestamp)).toEqual([0, 1, 2]);
++  });
++
++  it('stops emitting to an unsubscribed listener', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    const off = manager.subscribe((event) => beats.push(event));
++    manager.update(0);
++    off();
++    manager.update(2);
++
++    expect(beats).toHaveLength(1);
++    expect(beats[0].beatNumber).toBe(1);
++  });
++
++  it('supports the onBeat alias', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.onBeat((event) => beats.push(event));
++    manager.update(1.01);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('cycles measure beats in 4/4', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const measureBeats: Array<1 | 2 | 3 | 4> = [];
++
++    manager.subscribe((event) => measureBeats.push(event.measureBeat));
++    manager.update(4.1);
++
++    expect(measureBeats).toEqual([1, 2, 3, 4, 1]);
++  });
++
++  it('does not emit duplicate beat events for repeated timestamps', () => {
++    const manager = new BeatManager({ bpm: 60 });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update(1.4);
++    manager.update(1.49);
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('tracks current measure beat from timestamp', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.getCurrentMeasureBeat(1.2)).toBe(3);
++  });
++
++  it('changes beat spacing after a BPM transition', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    const visual = manager.getVisualTiming(1.5);
++    expect(visual.msToNextBeat).toBeCloseTo(500, 8);
++  });
++
++  it('preserves beat continuity when BPM changes', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1)).toBe(3);
++    expect(manager.getTimingAccuracy(1).rating).toBe('perfect');
++  });
++
++  it('throws if BPM changes are added in the past', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(100, 2);
++    expect(() => manager.setBpm(80, 1)).toThrowError(/effectiveTimestamp/i);
++  });
++
++  it('ignores BPM changes when the new BPM matches current BPM', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(120, 1);
++    expect(manager.getVisualTiming(1.25).msToNextBeat).toBeCloseTo(250, 8);
++  });
++
++  it('returns the correct BPM at different timeline points', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    manager.setBpm(90, 2);
++    manager.setBpm(150, 4);
++
++    expect(manager.getBpm(1.9)).toBe(120);
++    expect(manager.getBpm(2)).toBe(90);
++    expect(manager.getBpm(3.5)).toBe(90);
++    expect(manager.getBpm(4)).toBe(150);
++  });
++
++  it('exports visual timing for UI beat indicators', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(250, 8);
++    expect(visual.beatProgress).toBeCloseTo(0.5, 8);
++    expect(visual.currentBeatNumber).toBe(3);
++    expect(visual.measureBeat).toBe(3);
++  });
++
++  it('returns zero ms-to-next on exact beats', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    const visual = manager.getVisualTiming(1.5);
++
++    expect(visual.msToNextBeat).toBeCloseTo(0, 8);
++    expect(visual.beatProgress).toBeCloseTo(0, 8);
++  });
++
++  it('keeps visual timing aligned with latency calibration', () => {
++    const manager = new BeatManager({ bpm: 120, latencyOffsetMs: 100 });
++    const visual = manager.getVisualTiming(1.25);
++
++    expect(visual.msToNextBeat).toBeCloseTo(150, 8);
++  });
++
++  it('supports exportVisualTiming as an alias', () => {
++    const manager = new BeatManager({ bpm: 120 });
++
++    expect(manager.exportVisualTiming(1.1)).toEqual(manager.getVisualTiming(1.1));
++  });
++
++  it('updates current beat correctly across a BPM change', () => {
++    const manager = new BeatManager({ bpm: 120 });
++    manager.setBpm(60, 1);
++
++    expect(manager.getCurrentBeat(1.9)).toBe(3);
++    expect(manager.getCurrentBeat(2.1)).toBe(4);
++  });
++
++  it('uses the provided high-precision clock when update is called without a timestamp', () => {
++    let now = 0;
++    const manager = new BeatManager({
++      bpm: 60,
++      getCurrentTime: () => now,
++    });
++    const beats: BeatEvent[] = [];
++
++    manager.subscribe((event) => beats.push(event));
++    manager.update();
++    now = 1.1;
++    manager.update();
++
++    expect(beats.map((event) => event.beatNumber)).toEqual([1, 2]);
++  });
++
++  it('supports a non-zero timeline anchor', () => {
++    const manager = new BeatManager({ bpm: 120, startTime: 10 });
++
++    expect(manager.getCurrentBeat(10)).toBe(1);
++    expect(manager.getTimingAccuracy(10.5).rating).toBe('perfect');
++  });
++});
+
+tokens used
+78,619
+Implemented the Beat Manager end-to-end in pure TypeScript with all required features.
+
+- Added [src/beat/BeatManager.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/BeatManager.ts):  
+  - High-precision timeline driven by `AudioContext.currentTime`-style seconds timestamps
+  - `getTimingAccuracy(timestamp): TimingResult` using `PERFECT_WINDOW` / `CLOSE_WINDOW`
+  - Beat pub/sub emitter (`subscribe`, `onBeat`, `unsubscribe`) + `update(...)` dispatch
+  - 4/4 measure tracking (`measureBeat` 1/2/3/4)
+  - BPM transition support with continuous beat phase (`setBpm`)
+  - Latency calibration offset support in ms (`setLatencyOffsetMs`, `getLatencyOffsetMs`)
+  - UI timing export (`getVisualTiming`, `exportVisualTiming`) including `msToNextBeat`
+  - Uses shared types/constants only (`BeatEvent`, `TimingResult`, `BEAT_BPM_DEFAULT`, etc.)
+  - No Phaser imports
+
+- Added [src/beat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/beat/index.ts): main beat manager exports.
+
+- Added [tests/beat/BeatManager.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/beat/BeatManager.test.ts): 28 Vitest unit tests (requirement was at least 20).
+
+Verification run:
+- `npm test` passed (`28` tests)
+- `npm run build` passed
+
+Assumption used consistently: timestamps are in seconds (matching `AudioContext.currentTime`), while latency calibration is in milliseconds.

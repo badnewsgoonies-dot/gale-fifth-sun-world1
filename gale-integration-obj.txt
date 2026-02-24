@@ -1,0 +1,14 @@
+Objective: Integrate all systems and write the final game loop for "Gale of the Fifth Sun".
+
+You own the `src/` directory root. Your job is to wire all 3 phases together.
+
+Core requirements:
+1. Update `src/main.ts` to instantiate the Phaser Game instance using the configuration exported from `src/scenes/index.ts`.
+2. Ensure the Main loop ties together the Beat Manager (synced to audio), Physics Engine, Input, Combat, and Enemy logic inside `GameScene`'s `update()` method.
+3. Hook up the audio manager to trigger correct SFX on combat events.
+4. Hook up the UI HUD to the player state and beat manager.
+5. Provide a working, playable browser experience when `npm run dev` is executed.
+6. Pure TypeScript logic. Read from all `src/*/index.ts` files to use the systems.
+7. Write at least 1 integration test in `tests/integration/` using Vitest to verify all components can instantiate without throwing.
+
+Export the integration logic or simply leave `main.ts` running the game.

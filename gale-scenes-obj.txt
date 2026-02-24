@@ -1,0 +1,23 @@
+Objective: Implement Scenes, Rendering & UI for "Gale of the Fifth Sun".
+
+You own the `src/scenes/`, `src/render/`, and `src/ui/` directories.
+
+Core requirements:
+1. This is the Phaser 3 implementation layer. You will import Phase 1 & 2 logic files (or assume they exist) and use them to drive Phaser objects.
+2. Generate all textures programmatically (graphics objects -> generateTexture) in a `BootScene`. 
+   - Gale (green/teal/gold).
+   - Enemies: Petal Sprite, Vine Lasher, Stone Sentinel, Hummingbird, Xochipilli.
+   - Tiles: stone, grass, flower, water, waterfall.
+   - UI: health bar, beat indicator ring.
+3. Scenes:
+   - `BootScene`: load/generate textures, start `TitleScene`.
+   - `TitleScene`: "GALE OF THE FIFTH SUN" text, start game button.
+   - `GameScene`: the main game logic. Renders current room, camera follows Gale, UI HUD overlay, particles (wind slice, dash, petals, waterfall, hit sparks).
+   - `PauseScene`: simple overlay.
+   - `BossIntroScene`: Title card for Xochipilli.
+   - `MusicianScene`: Cutscene for freeing the musician.
+4. UI overlay: Beat indicator pulses synced to beat logic. Health bar updates.
+5. You DO NOT need to implement the full game loop wiring yet (Integration phase does that), but you MUST export fully formed Phaser Scene classes that use the provided types.
+6. Write at least 20 Vitest unit tests in `tests/scenes/` (can be logic tests for UI math or scene state).
+
+Export the Phaser Game configuration and Scene classes from `src/scenes/index.ts`.

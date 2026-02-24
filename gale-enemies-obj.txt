@@ -1,0 +1,20 @@
+Objective: Implement Enemies & Boss logic for "Gale of the Fifth Sun".
+
+You own the `src/enemies/` directory.
+
+Core requirements:
+1. Import from `src/shared/types.ts` and `src/shared/constants.ts`. Also assume Phase 1 systems (like beat manager or physics if needed) are in `src/beat`, `src/physics`, `src/combat`, though you shouldn't strictly depend on their implementations unless necessary. Just define the state machines.
+2. 4 enemy types definitions + AI behavior:
+   - Petal Sprite (20 HP, walks back and forth, attack on contact).
+   - Vine Lasher (40 HP, stationary, attacks on beat 2 & 4, parryable).
+   - Stone Sentinel (60 HP, slow patrol, heavy slam on beat 1, UNPARRYABLE).
+   - Hummingbird Darter (30 HP, flies, divebombs on beat 3, parryable).
+3. Xochipilli Boss: 3-phase AI (HP 300 total, 100/phase).
+   - Phase 1 (110 BPM): attacks beat 2 & 4 (parryable), throws flowers beat 3 (parryable), spin beat 1 (unparryable).
+   - Phase 2 (125 BPM): adds vine summons (max 2), petal storm beats 1-2-3-4 (unparryable).
+   - Phase 3 (140 BPM): adds ground slam (unparryable shockwave), tracking flowers.
+4. Export AI logic, unparryable flag systems, spawn management per room.
+5. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+6. Write at least 40 unit tests using Vitest in `tests/enemies/`.
+
+Export the main enemies logic from `src/enemies/index.ts`.

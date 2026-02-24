@@ -1,0 +1,17 @@
+Objective: Implement Rooms & Progression for "Gale of the Fifth Sun".
+
+You own the `src/levels/` directory.
+
+Core requirements:
+1. Import from `src/shared/types.ts` and `src/shared/constants.ts`.
+2. Define the 7 interconnected rooms (RoomId): `awakening`, `flowerBridge`, `waterfallClimb`, `shrine`, `canopyCrossing`, `templeApproach`, `bossArena`.
+3. Create Tile grids (TileType[][]) with basic layouts for each room and `enemyId` spawn points.
+4. Room transition system (connecting exits to entry positions).
+5. Artifact placement: `ehecatlMaskFragment` in `shrine` (Room 4).
+6. Ability gate logic (dash required for Room 2->5).
+7. Save system: serialize/deserialize player progress (GameProgress).
+8. Dialogue triggers (who says what in which room).
+9. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+10. Write at least 25 unit tests using Vitest in `tests/levels/`.
+
+Export the main level definition and progress logic from `src/levels/index.ts`.

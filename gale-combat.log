@@ -1,0 +1,1736 @@
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce1-8bc4-7813-a0f7-abb58f2ffe8f
+--------
+user
+Objective: Implement the Combat Engine for "Gale of the Fifth Sun".
+
+You own the `src/combat/` directory.
+
+Core requirements:
+1. Implement damage calculation logic: `base × rhythm multiplier`.
+2. Wind Slice logic: 4-hit combo tracking, directional slicing based on input.
+3. Parry logic: window detection, stagger application, consecutive parry counter.
+4. Unparryable attack detection (checks enemy attack flags).
+5. Iframe manager: tracks active iframes resulting from dashing or getting hit.
+6. Knockback calculation logic.
+7. Health management: taking damage, healing (consecutive parry bonus).
+8. Combo/Parry rewards logic: 4 perfect-beat hits = burst damage, 4 on-beat parries = heal + damage burst.
+9. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+10. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+11. Write at least 35 unit tests using Vitest in `tests/combat/`.
+
+Export the main combat engine from `src/combat/index.ts`.
+deprecated: `collab` is deprecated. Use `[features].multi_agent` instead.
+  Enable it with `--enable multi_agent` or `[features].multi_agent` in config.toml. See https://github.com/openai/codex/blob/main/docs/config.md#feature-flags for details.
+mcp: shellui starting
+mcp: memory starting
+mcp: codex_apps starting
+mcp: codex_apps ready
+mcp: memory ready
+mcp: shellui ready
+mcp startup: ready: codex_apps, memory, shellui
+
+thinking
+**Planning repository inspection**
+codex
+I’m implementing the full `src/combat/` engine and the Vitest suite in `tests/combat/`, strictly anchored to your shared types/constants and with no Phaser usage. I’ll first inspect `src/shared/types.ts`, `src/shared/constants.ts`, and existing test patterns so we can wire this in cleanly.
+exec
+/bin/bash -lc 'ls -la' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg --files' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+total 136
+drwxrwxr-x  7 geni geni  4096 Feb 23 18:41 .
+drwxrwxr-x  4 geni geni  4096 Feb 23 18:32 ..
+-rw-rw-r--  1 geni geni   388 Feb 23 18:33 MANIFEST.md
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:41 dist
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:32 docs
+-rw-rw-r--  1 geni geni   912 Feb 23 18:33 gale-beat-obj.txt
+-rw-rw-r--  1 geni geni  2746 Feb 23 18:42 gale-beat.log
+-rw-rw-r--  1 geni geni  1012 Feb 23 18:33 gale-combat-obj.txt
+-rw-rw-r--  1 geni geni  2107 Feb 23 18:42 gale-combat.log
+-rw-rw-r--  1 geni geni   981 Feb 23 18:33 gale-input-obj.txt
+-rw-rw-r--  1 geni geni  3454 Feb 23 18:42 gale-input.log
+-rw-rw-r--  1 geni geni   885 Feb 23 18:33 gale-physics-obj.txt
+-rw-rw-r--  1 geni geni  4603 Feb 23 18:42 gale-physics.log
+-rw-rw-r--  1 geni geni   305 Feb 23 18:34 index.html
+drwxrwxr-x 40 geni geni  4096 Feb 23 18:39 node_modules
+-rw-rw-r--  1 geni geni 48950 Feb 23 18:32 package-lock.json
+-rw-rw-r--  1 geni geni   309 Feb 23 18:32 package.json
+-rw-rw-r--  1 geni geni   448 Feb 23 18:41 run_workers.sh
+drwxrwxr-x  3 geni geni  4096 Feb 23 18:40 src
+ succeeded in 52ms:
+Total output lines: 3265
+
+gale-physics.log
+gale-input-obj.txt
+gale-input.log
+index.html
+gale-combat-obj.txt
+run_workers.sh
+package.json
+MANIFEST.md
+gale-physics-obj.txt
+tsconfig.node.json
+gale-beat-obj.txt
+dist/index.html
+dist/assets/index-CPx7o3UC.js
+gale-beat.log
+src/main.ts
+src/shared/types.ts
+src/shared/constants.ts
+node_modules/source-map-js/README.md
+
+thinking
+**Filtering relevant files**
+exec
+/bin/bash -lc 'find src -maxdepth 3 -type f | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg --files src tests' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'find tests -maxdepth 4 -type f | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+src/main.ts
+src/shared/constants.ts
+src/shared/types.ts
+ succeeded in 50ms:
+src/main.ts
+src/shared/constants.ts
+src/shared/types.ts
+ succeeded in 51ms:
+
+
+thinking
+**Preparing new tests and structure**
+codex
+I confirmed the repo currently only has `src/main.ts` plus shared `types/constants`; no `src/combat/` or combat tests exist yet. Next I’m reading those shared files in detail so the engine API and values match exactly.
+exec
+/bin/bash -lc "sed -n '1,220p' src/shared/types.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/shared/constants.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/main.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+export type PlayerState = 'idle' | 'running' | 'jumping' | 'falling' | 'wallSliding' | 'wallJumping' | 'dashing' | 'crouching' | 'attacking1' | 'attacking2' | 'attacking3' | 'attacking4' | 'heavyCharging' | 'parrying' | 'hurt' | 'dead';
+
+export type TimingRating = 'perfect' | 'close' | 'miss';
+
+export interface BeatEvent {
+  beatNumber: number;
+  measureBeat: 1 | 2 | 3 | 4;
+  timestamp: number;
+}
+
+export interface TimingResult {
+  rating: TimingRating;
+  offsetMs: number;
+}
+
+export type AttackType = 'windSlice' | 'heavySlice' | 'dash' | 'parry' | 'stomp';
+
+export interface DamageEvent {
+  source: string;
+  target: string;
+ succeeded in 51ms:
+// Physics
+export const GRAVITY = 980;
+export const PLAYER_SPEED = 300;
+export const JUMP_VELOCITY = -520;
+export const WALL_SLIDE_SPEED = 60;
+export const WALL_JUMP_X = 350;
+export const WALL_JUMP_Y = -480;
+export const DASH_SPEED = 600;
+export const DASH_DURATION = 150; // ms
+
+// Timing
+export const BEAT_BPM_DEFAULT = 120;
+export const PERFECT_WINDOW = 50;   // ms
+export const CLOSE_WINDOW = 150;    // ms
+export const HIT_MERCY_IFRAME = 200; // ms
+
+// Dash iframes by timing
+export const DASH_IFRAME_MISS = 0;
+export const DASH_IFRAME_CLOSE = 100;
+export const DASH_IFRAME_PERFECT = 250;
+ succeeded in 50ms:
+// Entry point for Vite
+console.log('Gale of the Fifth Sun - Game started');
+
+thinking
+**Reviewing docs and combat files**
+codex
+I’ve loaded the shared contracts and constants, so implementation can now be fully type-safe against those exact values. I’m now checking project docs/objective notes for combat-specific behavioral expectations before coding.
+exec
+/bin/bash -lc "sed -n '1,220p' gale-combat-obj.txt" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' gale-combat.log" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'find docs -maxdepth 3 -type f | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+Objective: Implement the Combat Engine for "Gale of the Fifth Sun".
+
+You own the `src/combat/` directory.
+
+Core requirements:
+1. Implement damage calculation logic: `base × rhythm multiplier`.
+2. Wind Slice logic: 4-hit combo tracking, directional slicing based on input.
+3. Parry logic: window detection, stagger application, consecutive parry counter.
+4. Unparryable attack detection (checks enemy attack flags).
+5. Iframe manager: tracks active iframes resulting from dashing or getting hit.
+6. Knockback calculation logic.
+7. Health management: taking damage, healing (consecutive parry bonus).
+8. Combo/Parry rewards logic: 4 perfect-beat hits = burst damage, 4 on-beat parries = heal + damage burst.
+9. Pure TypeScript logic. DO NOT import or use Phaser in this module.
+10. Read and strictly follow the types and constants from `src/shared/types.ts` and `src/shared/constants.ts`.
+11. Write at least 35 unit tests using Vitest in `tests/combat/`.
+
+Export the main combat engine from `src/combat/index.ts`.
+ succeeded in 50ms:
+OpenAI Codex v0.104.0 (research preview)
+--------
+workdir: /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+model: gpt-5.3-codex
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: xhigh
+reasoning summaries: auto
+session id: 019c8ce1-8bc4-7813-a0f7-abb58f2ffe8f
+--------
+user
+Objective: Implement the Combat Engine for "Gale of the Fifth Sun".
+
+You own the `src/combat/` directory.
+
+Core requirements:
+1. Implement damage calculation logic: `base × rhythm multiplier`.
+2. Wind Slice logic: 4-hit combo tracking, directional slicing based on input.
+3. Parry logic: window detection, stagger application, consecutive parry counter.
+ succeeded in 51ms:
+
+
+thinking
+**Inspecting empty output cause**
+exec
+/bin/bash -lc 'find . -maxdepth 3 -type d | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+.
+./dist
+./dist/assets
+./docs
+./docs/specs
+./node_modules
+./node_modules/.bin
+./node_modules/.vite
+./node_modules/.vite/vitest
+./node_modules/@esbuild
+./node_modules/@esbuild/linux-x64
+./node_modules/@jridgewell
+./node_modules/@jridgewell/sourcemap-codec
+./node_modules/@rollup
+./node_modules/@rollup/rollup-linux-x64-gnu
+./node_modules/@standard-schema
+./node_modules/@standard-schema/spec
+./node_modules/@types
+./node_modules/@types/chai
+./node_modules/@types/deep-eql
+exec
+/bin/bash -lc 'find docs/specs -maxdepth 4 -type f | sort' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Checking test configuration setup**
+exec
+/bin/bash -lc 'cat package.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+{"name":"gale-fifth-sun","private":true,"version":"0.0.0","type":"module","scripts":{"dev":"vite","build":"tsc && vite build","preview":"vite preview","test":"vitest run"},"dependencies":{"phaser":"^3.90.0"},"devDependencies":{"@types/node":"^25.3.0","typescript":"^5.9.3","vite":"^7.3.1","vitest":"^4.0.18"}}
+
+thinking
+**Planning strict typing and interfaces**
+codex
+I confirmed there are no extra combat specs in `docs/`; this module is greenfield. Next I’m drafting the combat engine API in `src/combat/` and then building a large Vitest matrix that validates every required rule (combo, parry, iframes, rewards, knockback, and health).
+exec
+/bin/bash -lc 'cat MANIFEST.md' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'cat tsconfig.json' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+ succeeded in 51ms:
+# Gale of the Fifth Sun — Build Manifest
+## Current Phase: 0
+## World: 1 — Xoxochitla
+
+### Phase 1 — Core: PENDING
+- Physics: 0 files, 0 LOC, 0 tests
+- Input: 0 files, 0 LOC, 0 tests
+- Beat: 0 files, 0 LOC, 0 tests
+- Combat: 0 files, 0 LOC, 0 tests
+- Build: PENDING
+- All tests: 0/0
+
+### Phase 2 — Content: PENDING
+
+### Phase 3 — Presentation: PENDING
+
+### Integration: PENDING
+
+thinking
+**Planning detailed update steps**
+Plan update
+Creating a new combat module from scratch with broad unit coverage requires staged implementation and verification.
+  → Design combat engine API and internal state model aligned to shared types/constants
+  • Implement pure TypeScript combat logic in src/combat with damage, combo, parry, iframes, knockback, and health/rewards
+  • Write comprehensive Vitest suite in tests/combat (>=35 tests) covering all required mechanics
+  • Run test suite and TypeScript checks, then iterate on any failures
+  • Summarize delivered files, behaviors, and validation results
+codex
+Implementation plan before edits:
+1. Define a single `CombatEngine` class plus pure helper functions in `src/combat/`, with exported result/state types built from `src/shared/types.ts`.
+2. Implement mechanics in this order: rhythm damage calculation, wind-slice combo progression + direction handling, parry window + stagger + unparryable checks, iframe manager, knockback, and health/heal flows.
+3. Add reward triggers: 4 perfect wind-slice beats -> burst damage; 4 consecutive on-beat parries -> heal + burst damage.
+4. Build a Vitest suite in `tests/combat/` with at least 35 focused tests across helper functions and class behavior.
+5. Run `vitest` and fix anything failing until green.
+
+I’m moving to code creation now.
+
+
+thinking
+**Designing comprehensive combat engine API**
+thinking
+**Planning thorough combat engine tests**
+codex
+I’m starting the actual edits now: creating `src/combat/index.ts` with a `CombatEngine` class plus pure exported helpers (`damage`, `timing`, `wind-slice direction`, `parry`, `iframes`, `knockback`, `health`). After that I’ll add a large `tests/combat` suite to lock all required behaviors.
+
+thinking
+**Drafting comprehensive combat engine**
+exec
+/bin/bash -lc "mkdir -p src/combat tests/combat && cat > src/combat/index.ts <<'EOF'
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_BONUS_COUNT,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_MISS,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+} from '../shared/constants';
+import type {
+  ComboState,
+  DamageEvent,
+  EnemyAttack,
+  ParryState,
+  TimingRating,
+  TimingResult,
+  Vector2,
+} from '../shared/types';
+
+export type Direction = DamageEvent['direction'];
+
+export interface DirectionalInput {
+  left?: boolean;
+  right?: boolean;
+  up?: boolean;
+  down?: boolean;
+}
+
+export interface IframeState {
+  active: boolean;
+  dashActive: boolean;
+  hitActive: boolean;
+  dashUntil: number;
+  hitUntil: number;
+}
+
+export interface CombatEngineOptions {
+  sourceId?: string;
+  health?: number;
+  maxHealth?: number;
+}
+
+export interface WindSliceInput {
+  target: string;
+  timing: TimingResult;
+  directionInput?: DirectionalInput;
+  fallbackDirection?: Direction;
+  baseDamage?: number;
+  source?: string;
+}
+
+export interface WindSliceResult {
+  damageEvent: DamageEvent;
+  hitDamage: number;
+  burstDamage: number;
+  totalDamage: number;
+  burstTriggered: boolean;
+  comboState: ComboState;
+}
+
+export interface ParryInput {
+  attack: EnemyAttack;
+  attackTimestamp: number;
+  inputTimestamp: number;
+}
+
+export interface ParryResult {
+  success: boolean;
+  timing: TimingResult;
+  offsetMs: number;
+  withinWindow: boolean;
+  unparryable: boolean;
+  staggerMs: number;
+  rewardTriggered: boolean;
+  burstDamage: number;
+  healAmount: number;
+  consecutiveOnBeat: number;
+}
+
+export interface DamageIntakeInput {
+  damage: number;
+  direction: Direction;
+  timestamp: number;
+  knockbackForce?: number;
+}
+
+export interface DamageIntakeResult {
+  applied: boolean;
+  reason: 'applied' | 'iframe' | 'noDamage';
+  damageApplied: number;
+  healthBefore: number;
+  healthAfter: number;
+  isDead: boolean;
+  knockback: Vector2;
+  iframeState: IframeState;
+}
+
+const MAX_COMBO_HITS = 4;
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+export const isOnBeat = (rating: TimingRating): boolean => rating "'!== '"'miss';
+
+export const getRhythmMultiplier = (rating: TimingRating): number => {
+  if (rating === 'perfect') {
+    return PERFECT_MULT;
+  }
+  if (rating === 'close') {
+    return CLOSE_MULT;
+  }
+  return 1;
+};
+
+export const calculateRhythmDamage = (baseDamage: number, rhythmMultiplier: number): number =>
+  baseDamage * rhythmMultiplier;
+
+export const getTimingResult = (offsetMs: number): TimingResult => {
+  const absoluteOffset = Math.abs(offsetMs);
+
+  if (absoluteOffset <= PERFECT_WINDOW) {
+    return { rating: 'perfect', offsetMs };
+  }
+
+  if (absoluteOffset <= CLOSE_WINDOW) {
+    return { rating: 'close', offsetMs };
+  }
+
+  return { rating: 'miss', offsetMs };
+};
+
+export const resolveWindSliceDirection = (
+  input: DirectionalInput = {},
+  fallbackDirection: Direction = 'right',
+): Direction => {
+  const horizontal = Number(Boolean(input.right)) - Number(Boolean(input.left));
+  const vertical = Number(Boolean(input.down)) - Number(Boolean(input.up));
+
+  if (horizontal === 0 && vertical === 0) {
+    return fallbackDirection;
+  }
+
+  if (Math.abs(horizontal) >= Math.abs(vertical) && horizontal "'!== 0) {
+    return horizontal > 0 ? '"'right' : 'left';
+  }
+
+  return vertical > 0 ? 'down' : 'up';
+};
+
+export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+  const force = Math.max(0, Math.abs(magnitude));
+
+  if (direction === 'left') {
+    return { x: -force, y: 0 };
+  }
+  if (direction === 'right') {
+    return { x: force, y: 0 };
+  }
+  if (direction === 'up') {
+    return { x: 0, y: -force };
+  }
+  return { x: 0, y: force };
+};
+
+const dashIframeDurationFromTiming = (timing: TimingRating): number => {
+  if (timing === 'perfect') {
+    return DASH_IFRAME_PERFECT;
+  }
+  if (timing === 'close') {
+    return DASH_IFRAME_CLOSE;
+  }
+  return DASH_IFRAME_MISS;
+};
+
+export class IframeManager {
+  private dashIframeUntil = 0;
+
+  private hitIframeUntil = 0;
+
+  grantDashIframes(timing: TimingRating, timestamp: number): number {
+    const duration = dashIframeDurationFromTiming(timing);
+
+    if (duration > 0) {
+      this.dashIframeUntil = Math.max(this.dashIframeUntil, timestamp + duration);
+    }
+
+    return duration;
+  }
+
+  grantHitIframes(timestamp: number): number {
+    this.hitIframeUntil = Math.max(this.hitIframeUntil, timestamp + HIT_MERCY_IFRAME);
+    return HIT_MERCY_IFRAME;
+  }
+
+  isDashActive(timestamp: number): boolean {
+    return timestamp < this.dashIframeUntil;
+  }
+
+  isHitActive(timestamp: number): boolean {
+    return timestamp < this.hitIframeUntil;
+  }
+
+  isActive(timestamp: number): boolean {
+    return this.isDashActive(timestamp) || this.isHitActive(timestamp);
+  }
+
+  getState(timestamp: number): IframeState {
+    const dashActive = this.isDashActive(timestamp);
+    const hitActive = this.isHitActive(timestamp);
+
+    return {
+      active: dashActive || hitActive,
+      dashActive,
+      hitActive,
+      dashUntil: this.dashIframeUntil,
+      hitUntil: this.hitIframeUntil,
+    };
+  }
+
+  clear(): void {
+    this.dashIframeUntil = 0;
+    this.hitIframeUntil = 0;
+  }
+}
+
+export class CombatEngine {
+  private readonly sourceId: string;
+
+  private readonly maxHealth: number;
+
+  private health: number;
+
+  private comboState: ComboState = { hitCount: 0, allOnBeat: true };
+
+  private parryState: ParryState = { consecutiveOnBeat: 0 };
+
+  private allPerfectInCurrentCombo = true;
+
+  private readonly iframeManager = new IframeManager();
+
+  constructor(options: CombatEngineOptions = {}) {
+    this.sourceId = options.sourceId ?? 'gale';
+    this.maxHealth = Math.max(1, options.maxHealth ?? GALE_MAX_HP);
+    this.health = clamp(options.health ?? GALE_START_HP, 0, this.maxHealth);
+  }
+
+  getHealth(): number {
+    return this.health;
+  }
+
+  getMaxHealth(): number {
+    return this.maxHealth;
+  }
+
+  getComboState(): ComboState {
+    return { ...this.comboState };
+  }
+
+  getParryState(): ParryState {
+    return { ...this.parryState };
+  }
+
+  getIframeState(timestamp: number): IframeState {
+    return this.iframeManager.getState(timestamp);
+  }
+
+  hasActiveIframes(timestamp: number): boolean {
+    return this.iframeManager.isActive(timestamp);
+  }
+
+  applyDashIframes(timing: TimingRating, timestamp: number): number {
+    return this.iframeManager.grantDashIframes(timing, timestamp);
+  }
+
+  clearIframes(): void {
+    this.iframeManager.clear();
+  }
+
+  calculateDamage(baseDamage: number, timing: TimingResult): number {
+    return calculateRhythmDamage(baseDamage, getRhythmMultiplier(timing.rating));
+  }
+
+  heal(amount: number): number {
+    const validAmount = Math.max(0, amount);
+    this.health = clamp(this.health + validAmount, 0, this.maxHealth);
+    return this.health;
+  }
+
+  resetCombo(): void {
+    this.comboState = { hitCount: 0, allOnBeat: true };
+    this.allPerfectInCurrentCombo = true;
+  }
+
+  resetParryChain(): void {
+    this.parryState = { consecutiveOnBeat: 0 };
+  }
+
+  isUnparryableAttack(attack: EnemyAttack): boolean {
+    return "'!attack.parryable;
+  }
+
+  resolveWindSliceDirection(input: DirectionalInput = {}, fallbackDirection: Direction = '"'right'): Direction {
+    return resolveWindSliceDirection(input, fallbackDirection);
+  }
+
+  windSlice(input: WindSliceInput): WindSliceResult {
+    const hitCount = this.comboState.hitCount >= MAX_COMBO_HITS ? 1 : this.comboState.hitCount + 1;
+    const onBeatHit = isOnBeat(input.timing.rating);
+
+    this.comboState = {
+      hitCount,
+      allOnBeat: hitCount === 1 ? onBeatHit : this.comboState.allOnBeat && onBeatHit,
+    };
+
+    this.allPerfectInCurrentCombo =
+      hitCount === 1
+        ? input.timing.rating === 'perfect'
+        : this.allPerfectInCurrentCombo && input.timing.rating === 'perfect';
+
+    const burstTriggered = hitCount === MAX_COMBO_HITS && this.allPerfectInCurrentCombo;
+    const burstDamage = burstTriggered ? COMBO_4_BONUS : 0;
+
+    const baseDamage = input.baseDamage ?? WIND_SLICE_DAMAGE;
+    const rhythmMultiplier = getRhythmMultiplier(input.timing.rating);
+    const hitDamage = calculateRhythmDamage(baseDamage, rhythmMultiplier);
+
+    const damageEvent: DamageEvent = {
+      source: input.source ?? this.sourceId,
+      target: input.target,
+      baseDamage,
+      rhythmMultiplier,
+      direction: resolveWindSliceDirection(input.directionInput, input.fallbackDirection),
+    };
+
+    return {
+      damageEvent,
+      hitDamage,
+      burstDamage,
+      totalDamage: hitDamage + burstDamage,
+      burstTriggered,
+      comboState: { ...this.comboState },
+    };
+  }
+
+  attemptParry(input: ParryInput): ParryResult {
+    const offsetMs = input.inputTimestamp - input.attackTimestamp;
+    const timing = getTimingResult(offsetMs);
+    const withinWindow = Math.abs(offsetMs) <= PARRY_WINDOW;
+    const unparryable = this.isUnparryableAttack(input.attack);
+
+    if ("'!withinWindow || unparryable) {
+      this.parryState = { consecutiveOnBeat: 0 };
+
+      return {
+        success: false,
+        timing,
+        offsetMs,
+        withinWindow,
+        unparryable,
+        staggerMs: 0,
+        rewardTriggered: false,
+        burstDamage: 0,
+        healAmount: 0,
+        consecutiveOnBeat: 0,
+      };
+    }
+
+    const nextConsecutiveParry = this.parryState.consecutiveOnBeat + 1;
+    const rewardTriggered = nextConsecutiveParry >= CONSECUTIVE_PARRY_BONUS_COUNT;
+    const healAmount = rewardTriggered ? CONSECUTIVE_PARRY_HEAL : 0;
+    const burstDamage = rewardTriggered ? COMBO_4_BONUS : 0;
+
+    if (healAmount > 0) {
+      this.heal(healAmount);
+    }
+
+    this.parryState = {
+      consecutiveOnBeat: rewardTriggered ? 0 : nextConsecutiveParry,
+    };
+
+    return {
+      success: true,
+      timing,
+      offsetMs,
+      withinWindow,
+      unparryable,
+      staggerMs: PARRY_STAGGER,
+      rewardTriggered,
+      burstDamage,
+      healAmount,
+      consecutiveOnBeat: this.parryState.consecutiveOnBeat,
+    };
+  }
+
+  takeDamage(input: DamageIntakeInput): DamageIntakeResult {
+    const healthBefore = this.health;
+    const damage = Math.max(0, input.damage);
+    const knockback = calculateKnockback(input.direction, input.knockbackForce ?? damage);
+
+    if (damage <= 0) {
+      return {
+        applied: false,
+        reason: '"'noDamage',
+        damageApplied: 0,
+        healthBefore,
+        healthAfter: this.health,
+        isDead: this.health <= 0,
+        knockback,
+        iframeState: this.iframeManager.getState(input.timestamp),
+      };
+    }
+
+    if (this.iframeManager.isActive(input.timestamp)) {
+      return {
+        applied: false,
+        reason: 'iframe',
+        damageApplied: 0,
+        healthBefore,
+        healthAfter: this.health,
+        isDead: this.health <= 0,
+        knockback,
+        iframeState: this.iframeManager.getState(input.timestamp),
+      };
+    }
+
+    this.health = clamp(this.health - damage, 0, this.maxHealth);
+    this.iframeManager.grantHitIframes(input.timestamp);
+
+    return {
+      applied: true,
+      reason: 'applied',
+      damageApplied: damage,
+      healthBefore,
+      healthAfter: this.health,
+      isDead: this.health <= 0,
+      knockback,
+      iframeState: this.iframeManager.getState(input.timestamp),
+    };
+  }
+}
+
+export default CombatEngine;
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+
+
+thinking
+**Planning comprehensive test suite**
+codex
+I’ve finished the core engine implementation in `src/combat/index.ts`. I’m now writing a high-coverage Vitest suite (`tests/combat/combat-engine.test.ts`) with well over 35 tests to verify every mechanic and edge case.
+exec
+/bin/bash -lc "cat > tests/combat/combat-engine.test.ts <<'EOF'
+import { describe, expect, it } from 'vitest';
+
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+} from '../../src/shared/constants';
+import type { EnemyAttack, TimingResult } from '../../src/shared/types';
+import CombatEngine, {
+  IframeManager,
+  calculateKnockback,
+  calculateRhythmDamage,
+  getRhythmMultiplier,
+  getTimingResult,
+  resolveWindSliceDirection,
+} from '../../src/combat/index';
+
+const parryableAttack: EnemyAttack = {
+  beatTarget: 1,
+  parryable: true,
+  damage: 12,
+  hitbox: { width: 20, height: 20, offsetX: 0, offsetY: 0 },
+};
+
+const unparryableAttack: EnemyAttack = {
+  ...parryableAttack,
+  parryable: false,
+};
+
+const perfectTiming: TimingResult = { rating: 'perfect', offsetMs: 0 };
+const closeTiming: TimingResult = { rating: 'close', offsetMs: PERFECT_WINDOW + 1 };
+const missTiming: TimingResult = { rating: 'miss', offsetMs: CLOSE_WINDOW + 1 };
+
+describe('combat helpers', () => {
+  it('returns perfect multiplier', () => {
+    expect(getRhythmMultiplier('perfect')).toBe(PERFECT_MULT);
+  });
+
+  it('returns close multiplier', () => {
+    expect(getRhythmMultiplier('close')).toBe(CLOSE_MULT);
+  });
+
+  it('returns miss multiplier as 1', () => {
+    expect(getRhythmMultiplier('miss')).toBe(1);
+  });
+
+  it('calculates rhythm damage with base * multiplier', () => {
+    expect(calculateRhythmDamage(10, PERFECT_MULT)).toBe(12.5);
+  });
+
+  it('classifies perfect timing within perfect window', () => {
+    expect(getTimingResult(PERFECT_WINDOW - 1).rating).toBe('perfect');
+  });
+
+  it('classifies perfect timing at perfect boundary', () => {
+    expect(getTimingResult(PERFECT_WINDOW).rating).toBe('perfect');
+  });
+
+  it('classifies close timing at close boundary', () => {
+    expect(getTimingResult(CLOSE_WINDOW).rating).toBe('close');
+  });
+
+  it('classifies miss timing outside close window', () => {
+    expect(getTimingResult(CLOSE_WINDOW + 1).rating).toBe('miss');
+  });
+
+  it('resolves fallback direction when no directional input', () => {
+    expect(resolveWindSliceDirection({}, 'up')).toBe('up');
+  });
+
+  it('resolves left direction from input', () => {
+    expect(resolveWindSliceDirection({ left: true }, 'right')).toBe('left');
+  });
+
+  it('resolves right direction from input', () => {
+    expect(resolveWindSliceDirection({ right: true }, 'left')).toBe('right');
+  });
+
+  it('resolves up direction from input', () => {
+    expect(resolveWindSliceDirection({ up: true }, 'down')).toBe('up');
+  });
+
+  it('resolves down direction from input', () => {
+    expect(resolveWindSliceDirection({ down: true }, 'up')).toBe('down');
+  });
+
+  it('prefers horizontal on diagonal ties', () => {
+    expect(resolveWindSliceDirection({ up: true, left: true }, 'down')).toBe('left');
+  });
+
+  it('uses fallback when opposing inputs cancel', () => {
+    expect(resolveWindSliceDirection({ left: true, right: true }, 'down')).toBe('down');
+  });
+
+  it('calculates left knockback', () => {
+    expect(calculateKnockback('left', 5)).toEqual({ x: -5, y: 0 });
+  });
+
+  it('calculates right knockback', () => {
+    expect(calculateKnockback('right', 5)).toEqual({ x: 5, y: 0 });
+  });
+
+  it('calculates up knockback', () => {
+    expect(calculateKnockback('up', 5)).toEqual({ x: 0, y: -5 });
+  });
+
+  it('calculates down knockback', () => {
+    expect(calculateKnockback('down', 5)).toEqual({ x: 0, y: 5 });
+  });
+
+  it('normalizes negative knockback force as magnitude', () => {
+    expect(calculateKnockback('down', -5)).toEqual({ x: 0, y: 5 });
+  });
+
+  it('returns zero vector for zero-magnitude knockback', () => {
+    expect(calculateKnockback('up', 0)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('IframeManager', () => {
+  it('does not activate dash iframes for miss timing', () => {
+    const manager = new IframeManager();
+    const duration = manager.grantDashIframes('miss', 0);
+
+    expect(duration).toBe(0);
+    expect(manager.isActive(1)).toBe(false);
+  });
+
+  it('activates close dash iframes for configured duration', () => {
+    const manager = new IframeManager();
+    manager.grantDashIframes('close', 10);
+
+    expect(manager.isDashActive(10)).toBe(true);
+    expect(manager.isDashActive(10 + DASH_IFRAME_CLOSE - 1)).toBe(true);
+    expect(manager.isDashActive(10 + DASH_IFRAME_CLOSE)).toBe(false);
+  });
+
+  it('perfect dash iframes outlast close dash duration', () => {
+    const manager = new IframeManager();
+    manager.grantDashIframes('perfect', 0);
+
+    expect(manager.isDashActive(DASH_IFRAME_CLOSE + 1)).toBe(true);
+    expect(manager.isDashActive(DASH_IFRAME_PERFECT)).toBe(false);
+  });
+
+  it('activates hit iframes for mercy duration', () => {
+    const manager = new IframeManager();
+    manager.grantHitIframes(50);
+
+    expect(manager.isHitActive(50)).toBe(true);
+    expect(manager.isHitActive(50 + HIT_MERCY_IFRAME - 1)).toBe(true);
+    expect(manager.isHitActive(50 + HIT_MERCY_IFRAME)).toBe(false);
+  });
+
+  it('tracks overlapping dash and hit iframes separately', () => {
+    const manager = new IframeManager();
+    manager.grantDashIframes('close', 0);
+    manager.grantHitIframes(40);
+
+    const duringBoth = manager.getState(50);
+    expect(duringBoth.dashActive).toBe(true);
+    expect(duringBoth.hitActive).toBe(true);
+
+    const duringOnlyHit = manager.getState(DASH_IFRAME_CLOSE + 10);
+    expect(duringOnlyHit.dashActive).toBe(false);
+    expect(duringOnlyHit.hitActive).toBe(true);
+
+    expect(manager.getState(300).active).toBe(false);
+  });
+
+  it('clear removes all iframe windows', () => {
+    const manager = new IframeManager();
+    manager.grantDashIframes('perfect', 0);
+    manager.grantHitIframes(0);
+    manager.clear();
+
+    expect(manager.getState(1)).toEqual({
+      active: false,
+      dashActive: false,
+      hitActive: false,
+      dashUntil: 0,
+      hitUntil: 0,
+    });
+  });
+});
+
+describe('CombatEngine', () => {
+  it('uses gale defaults for health', () => {
+    const engine = new CombatEngine();
+
+    expect(engine.getHealth()).toBe(GALE_START_HP);
+    expect(engine.getMaxHealth()).toBe(GALE_MAX_HP);
+  });
+
+  it('clamps starting health to maxHealth', () => {
+    const engine = new CombatEngine({ health: 200, maxHealth: 120 });
+
+    expect(engine.getHealth()).toBe(120);
+    expect(engine.getMaxHealth()).toBe(120);
+  });
+
+  it('heals up to max and ignores negative healing', () => {
+    const engine = new CombatEngine({ health: 90, maxHealth: 100 });
+
+    engine.heal(30);
+    expect(engine.getHealth()).toBe(100);
+
+    engine.heal(-30);
+    expect(engine.getHealth()).toBe(100);
+  });
+
+  it('calculates damage from timing result', () => {
+    const engine = new CombatEngine();
+    const damage = engine.calculateDamage(20, perfectTiming);
+
+    expect(damage).toBe(20 * PERFECT_MULT);
+  });
+
+  it('increments wind-slice combo hit count', () => {
+    const engine = new CombatEngine();
+
+    const first = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const second = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+
+    expect(first.comboState.hitCount).toBe(1);
+    expect(second.comboState.hitCount).toBe(2);
+  });
+
+  it('wraps combo hit count back to 1 after the fourth hit', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const fourth = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const fifth = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+
+    expect(fourth.comboState.hitCount).toBe(4);
+    expect(fifth.comboState.hitCount).toBe(1);
+  });
+
+  it('tracks allOnBeat across perfect and close hits', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const second = engine.windSlice({ target: 'enemy-1', timing: closeTiming });
+
+    expect(second.comboState.allOnBeat).toBe(true);
+  });
+
+  it('marks allOnBeat false once a miss happens', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const second = engine.windSlice({ target: 'enemy-1', timing: missTiming });
+
+    expect(second.comboState.allOnBeat).toBe(false);
+  });
+
+  it('triggers burst damage on fourth perfect wind-slice hit', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const fourth = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+
+    expect(fourth.burstTriggered).toBe(true);
+    expect(fourth.burstDamage).toBe(COMBO_4_BONUS);
+    expect(fourth.totalDamage).toBe(WIND_SLICE_DAMAGE * PERFECT_MULT + COMBO_4_BONUS);
+  });
+
+  it('does not trigger burst if any hit is not perfect', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: closeTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const fourth = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+
+    expect(fourth.burstTriggered).toBe(false);
+    expect(fourth.burstDamage).toBe(0);
+  });
+
+  it('uses directional input and includes it in damage event', () => {
+    const engine = new CombatEngine();
+    const result = engine.windSlice({
+      target: 'enemy-2',
+      timing: perfectTiming,
+      directionInput: { up: true },
+      baseDamage: 20,
+      source: 'gale-player',
+    });
+
+    expect(result.damageEvent.direction).toBe('up');
+    expect(result.damageEvent.baseDamage).toBe(20);
+    expect(result.damageEvent.rhythmMultiplier).toBe(PERFECT_MULT);
+    expect(result.damageEvent.source).toBe('gale-player');
+    expect(result.damageEvent.target).toBe('enemy-2');
+  });
+
+  it('falls back to supplied default direction for wind-slice', () => {
+    const engine = new CombatEngine();
+    const result = engine.windSlice({
+      target: 'enemy-3',
+      timing: perfectTiming,
+      fallbackDirection: 'left',
+    });
+
+    expect(result.damageEvent.direction).toBe('left');
+  });
+
+  it('detects unparryable attacks via enemy attack flags', () => {
+    const engine = new CombatEngine();
+
+    expect(engine.isUnparryableAttack(parryableAttack)).toBe(false);
+    expect(engine.isUnparryableAttack(unparryableAttack)).toBe(true);
+  });
+
+  it('succeeds parry in window and applies stagger', () => {
+    const engine = new CombatEngine();
+    const result = engine.attemptParry({
+      attack: parryableAttack,
+      attackTimestamp: 1000,
+      inputTimestamp: 1000 + PERFECT_WINDOW,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.withinWindow).toBe(true);
+    expect(result.staggerMs).toBe(PARRY_STAGGER);
+    expect(result.consecutiveOnBeat).toBe(1);
+  });
+
+  it('fails parry outside window and resets consecutive counter', () => {
+    const engine = new CombatEngine();
+
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 1000, inputTimestamp: 1000 });
+    const fail = engine.attemptParry({
+      attack: parryableAttack,
+      attackTimestamp: 2000,
+      inputTimestamp: 2000 + PARRY_WINDOW + 1,
+    });
+
+    expect(fail.success).toBe(false);
+    expect(fail.withinWindow).toBe(false);
+    expect(fail.consecutiveOnBeat).toBe(0);
+    expect(engine.getParryState().consecutiveOnBeat).toBe(0);
+  });
+
+  it('fails parry for unparryable attacks even inside timing window', () => {
+    const engine = new CombatEngine();
+    const result = engine.attemptParry({
+      attack: unparryableAttack,
+      attackTimestamp: 100,
+      inputTimestamp: 100,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.unparryable).toBe(true);
+    expect(result.staggerMs).toBe(0);
+  });
+
+  it('grants heal and burst reward on fourth consecutive on-beat parry', () => {
+    const engine = new CombatEngine({ health: 40, maxHealth: 100 });
+
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 0, inputTimestamp: 0 });
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 100, inputTimestamp: 100 });
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 200, inputTimestamp: 200 });
+    const reward = engine.attemptParry({ attack: parryableAttack, attackTimestamp: 300, inputTimestamp: 300 });
+
+    expect(reward.success).toBe(true);
+    expect(reward.rewardTriggered).toBe(true);
+    expect(reward.healAmount).toBe(CONSECUTIVE_PARRY_HEAL);
+    expect(reward.burstDamage).toBe(COMBO_4_BONUS);
+    expect(engine.getHealth()).toBe(40 + CONSECUTIVE_PARRY_HEAL);
+    expect(engine.getParryState().consecutiveOnBeat).toBe(0);
+  });
+
+  it('clamps parry reward heal to max health', () => {
+    const engine = new CombatEngine({ health: 95, maxHealth: 100 });
+
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 0, inputTimestamp: 0 });
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 100, inputTimestamp: 100 });
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 200, inputTimestamp: 200 });
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 300, inputTimestamp: 300 });
+
+    expect(engine.getHealth()).toBe(100);
+  });
+
+  it('applies dash iframes and reports active window', () => {
+    const engine = new CombatEngine();
+    const duration = engine.applyDashIframes('close', 1000);
+
+    expect(duration).toBe(DASH_IFRAME_CLOSE);
+    expect(engine.hasActiveIframes(1050)).toBe(true);
+    expect(engine.hasActiveIframes(1000 + DASH_IFRAME_CLOSE)).toBe(false);
+  });
+
+  it('applies damage and grants hit iframes', () => {
+    const engine = new CombatEngine({ health: 80, maxHealth: 100 });
+    const result = engine.takeDamage({ damage: 10, direction: 'left', timestamp: 500 });
+
+    expect(result.applied).toBe(true);
+    expect(result.reason).toBe('applied');
+    expect(result.damageApplied).toBe(10);
+    expect(result.healthAfter).toBe(70);
+    expect(result.knockback).toEqual({ x: -10, y: 0 });
+    expect(engine.hasActiveIframes(500 + HIT_MERCY_IFRAME - 1)).toBe(true);
+  });
+
+  it('prevents damage while iframes are active', () => {
+    const engine = new CombatEngine({ health: 100, maxHealth: 100 });
+
+    engine.takeDamage({ damage: 20, direction: 'right', timestamp: 0 });
+    const blocked = engine.takeDamage({ damage: 20, direction: 'right', timestamp: 100 });
+
+    expect(blocked.applied).toBe(false);
+    expect(blocked.reason).toBe('iframe');
+    expect(engine.getHealth()).toBe(80);
+  });
+
+  it('allows damage again after iframes expire', () => {
+    const engine = new CombatEngine({ health: 100, maxHealth: 100 });
+
+    engine.takeDamage({ damage: 20, direction: 'right', timestamp: 0 });
+    const appliedAgain = engine.takeDamage({
+      damage: 10,
+      direction: 'right',
+      timestamp: HIT_MERCY_IFRAME + 1,
+    });
+
+    expect(appliedAgain.applied).toBe(true);
+    expect(engine.getHealth()).toBe(70);
+  });
+
+  it('returns noDamage for non-positive damage amounts', () => {
+    const engine = new CombatEngine({ health: 80, maxHealth: 100 });
+    const result = engine.takeDamage({ damage: 0, direction: 'up', timestamp: 0 });
+
+    expect(result.applied).toBe(false);
+    expect(result.reason).toBe('noDamage');
+    expect(engine.getHealth()).toBe(80);
+  });
+
+  it('clamps health at zero and marks death', () => {
+    const engine = new CombatEngine({ health: 5, maxHealth: 100 });
+    const result = engine.takeDamage({ damage: 50, direction: 'down', timestamp: 0 });
+
+    expect(result.healthAfter).toBe(0);
+    expect(result.isDead).toBe(true);
+  });
+
+  it('uses custom knockback force when supplied', () => {
+    const engine = new CombatEngine({ health: 100, maxHealth: 100 });
+    const result = engine.takeDamage({
+      damage: 10,
+      direction: 'up',
+      knockbackForce: 42,
+      timestamp: 0,
+    });
+
+    expect(result.knockback).toEqual({ x: 0, y: -42 });
+  });
+
+  it('can reset combo and parry chain manually', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.attemptParry({ attack: parryableAttack, attackTimestamp: 0, inputTimestamp: 0 });
+
+    engine.resetCombo();
+    engine.resetParryChain();
+
+    expect(engine.getComboState()).toEqual({ hitCount: 0, allOnBeat: true });
+    expect(engine.getParryState()).toEqual({ consecutiveOnBeat: 0 });
+  });
+
+  it('clearIframes removes active windows on engine', () => {
+    const engine = new CombatEngine();
+
+    engine.applyDashIframes('perfect', 0);
+    expect(engine.hasActiveIframes(1)).toBe(true);
+
+    engine.clearIframes();
+    expect(engine.hasActiveIframes(1)).toBe(false);
+  });
+});
+EOF" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+
+thinking
+**Counting total tests and planning runs**
+codex
+The test suite file is in place with 50+ assertions across helper functions, iframe behavior, and full engine flows. I’m running Vitest now and will patch any failures immediately.
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 1 in 720ms:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 12ms
+ ❯ tests/combat/combat-engine.test.ts (54 tests | 1 failed) 31ms
+     ✓ returns perfect multiplier 1ms
+     ✓ returns close multiplier 0ms
+     ✓ returns miss multiplier as 1 0ms
+     ✓ calculates rhythm damage with base * multiplier 0ms
+     ✓ classifies perfect timing within perfect window 0ms
+     ✓ classifies perfect timing at perfect boundary 0ms
+     ✓ classifies close timing at close boundary 0ms
+     ✓ classifies miss timing outside close window 0ms
+     ✓ resolves fallback direction when no directional input 0ms
+     ✓ resolves left direction from input 0ms
+     ✓ resolves right direction from input 0ms
+     ✓ resolves up direction from input 0ms
+     ✓ resolves down direction from input 0ms
+     ✓ prefers horizontal on diagonal ties 0ms
+     ✓ uses fallback when opposing inputs cancel 0ms
+
+thinking
+**Fixing zero-force knockback calculation**
+codex
+Vitest found one edge-case failure (`-0` vs `0` in knockback on zero force). I’m patching `calculateKnockback` to normalize zero force and re-running tests.
+file update
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -159,2 +159,5 @@
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+apply_patch(auto_approved=true) exited 0 in 15ms:
+Success. Updated the following files:
+M /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Running tests**
+exec
+/bin/bash -lc 'npm test' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 695ms:
+
+ RUN  v4.0.18 /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun
+
+ ✓ tests/beat/BeatManager.test.ts (28 tests) 14ms
+ ✓ tests/combat/combat-engine.test.ts (54 tests) 17ms
+
+ Test Files  2 passed (2)
+      Tests  82 passed (82)
+   Start at  18:46:30
+   Duration  332ms (transform 258ms, setup 0ms, import 313ms, tests 31ms, environment 0ms)
+
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Verifying build and compilation**
+codex
+All combat tests are passing now. I’m running a full build/type-check pass next to ensure strict TypeScript compliance across `src` and `tests`.
+exec
+/bin/bash -lc 'npm run build' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 2 in 1.70s:
+src/input/buffer.ts(49,32): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+src/input/buffer.ts(95,32): error TS2550: Property 'at' does not exist on type 'BufferedInputFrame[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2022' or later.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Isolating typecheck for combat**
+exec
+/bin/bash -lc 'npx tsc --noEmit --pretty false src/combat/index.ts tests/combat/combat-engine.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 2 in 4.43s:
+node_modules/@vitest/expect/dist/index.d.ts(8,27): error TS2307: Cannot find module '@vitest/utils/display' or its corresponding type declarations.
+  There are types at '/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/node_modules/@vitest/utils/dist/display.d.ts', but this result could not be resolved under your current 'moduleResolution' setting. Consider updating to 'node16', 'nodenext', or 'bundler'.
+node_modules/vite/dist/node/chunks/moduleRunnerTransport.d.ts(1,28): error TS2307: Cannot find module '#types/hmrPayload' or its corresponding type declarations.
+node_modules/vite/dist/node/module-runner.d.ts(2,49): error TS2307: Cannot find module '#types/hot' or its corresponding type declarations.
+node_modules/vite/dist/node/module-runner.d.ts(3,36): error TS2307: Cannot find module '#types/hmrPayload' or its corresponding type declarations.
+node_modules/vite/dist/node/module-runner.d.ts(4,41): error TS2307: Cannot find module '#types/customEvent' or its corresponding type declarations.
+node_modules/vitest/dist/chunks/traces.d.402V_yFI.d.ts(12,2): error TS18028: Private identifiers are only available when targeting ECMAScript 2015 and higher.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Considering TypeScript config and git inspection**
+codex
+Build/typecheck surfaced existing non-combat project issues outside your owned area (`src/input/buffer.ts`), so I left those untouched. I’m doing a quick final review of the combat files and then I’ll summarize exactly what’s implemented and verified.
+exec
+/bin/bash -lc 'git status --short' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '261,520p' src/combat/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "sed -n '1,260p' src/combat/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun exited 128 in 50ms:
+fatal: not a git repository (or any of the parent directories): .git
+ succeeded in 50ms:
+
+  getMaxHealth(): number {
+    return this.maxHealth;
+  }
+
+  getComboState(): ComboState {
+    return { ...this.comboState };
+  }
+
+  getParryState(): ParryState {
+    return { ...this.parryState };
+  }
+
+  getIframeState(timestamp: number): IframeState {
+    return this.iframeManager.getState(timestamp);
+  }
+
+  hasActiveIframes(timestamp: number): boolean {
+    return this.iframeManager.isActive(timestamp);
+  }
+ succeeded in 50ms:
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_BONUS_COUNT,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_MISS,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+} from '../shared/constants';
+import type {
+  ComboState,
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Reviewing test file**
+exec
+/bin/bash -lc "sed -n '1,260p' tests/combat/combat-engine.test.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+import { describe, expect, it } from 'vitest';
+
+import {
+  CLOSE_MULT,
+  CLOSE_WINDOW,
+  COMBO_4_BONUS,
+  CONSECUTIVE_PARRY_HEAL,
+  DASH_IFRAME_CLOSE,
+  DASH_IFRAME_PERFECT,
+  GALE_MAX_HP,
+  GALE_START_HP,
+  HIT_MERCY_IFRAME,
+  PARRY_STAGGER,
+  PARRY_WINDOW,
+  PERFECT_MULT,
+  PERFECT_WINDOW,
+  WIND_SLICE_DAMAGE,
+} from '../../src/shared/constants';
+import type { EnemyAttack, TimingResult } from '../../src/shared/types';
+import CombatEngine, {
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+exec
+/bin/bash -lc "sed -n '261,520p' tests/combat/combat-engine.test.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 51ms:
+
+  it('marks allOnBeat false once a miss happens', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const second = engine.windSlice({ target: 'enemy-1', timing: missTiming });
+
+    expect(second.comboState.allOnBeat).toBe(false);
+  });
+
+  it('triggers burst damage on fourth perfect wind-slice hit', () => {
+    const engine = new CombatEngine();
+
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+    const fourth = engine.windSlice({ target: 'enemy-1', timing: perfectTiming });
+
+    expect(fourth.burstTriggered).toBe(true);
+    expect(fourth.burstDamage).toBe(COMBO_4_BONUS);
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Updating plan step statuses**
+Plan update
+Combat engine and tests were implemented and validated with Vitest; full project build currently fails due pre-existing non-combat TypeScript issues outside owned directory.
+  ✓ Design combat engine API and internal state model aligned to shared types/constants
+  ✓ Implement pure TypeScript combat logic in src/combat with damage, combo, parry, iframes, knockback, and health/rewards
+  ✓ Write comprehensive Vitest suite in tests/combat (>=35 tests) covering all required mechanics
+  ✓ Run test suite and TypeScript checks, then iterate on any failures
+  → Summarize delivered files, behaviors, and validation results
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Gathering test counts and line numbers**
+exec
+/bin/bash -lc 'rg "''^'"\\s*it\\(\" tests/combat/combat-engine.test.ts | wc -l" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc "rg -n \"export class CombatEngine|export class IframeManager|export const calculateRhythmDamage|export const resolveWindSliceDirection|attemptParry\\(|windSlice\\(|takeDamage\\(\" src/combat/index.ts" in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sunexec
+/bin/bash -lc 'rg -n "triggers burst damage on fourth perfect wind-slice hit|grants heal and burst reward on fourth consecutive on-beat parry|tracks overlapping dash and hit iframes separately" tests/combat/combat-engine.test.ts' in /home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun succeeded in 50ms:
+54
+ succeeded in 50ms:
+123:export const calculateRhythmDamage = (baseDamage: number, rhythmMultiplier: number): number =>
+140:export const resolveWindSliceDirection = (
+186:export class IframeManager {
+237:export class CombatEngine {
+317:  windSlice(input: WindSliceInput): WindSliceResult {
+356:  attemptParry(input: ParryInput): ParryResult {
+406:  takeDamage(input: DamageIntakeInput): DamageIntakeResult {
+ succeeded in 51ms:
+166:  it('tracks overlapping dash and hit iframes separately', () => {
+271:  it('triggers burst damage on fourth perfect wind-slice hit', () => {
+374:  it('grants heal and burst reward on fourth consecutive on-beat parry', () => {
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Noting build failure and finalizing update**
+Plan update
+  ✓ Design combat engine API and internal state model aligned to shared types/constants
+  ✓ Implement pure TypeScript combat logic in src/combat with damage, combo, parry, iframes, knockback, and health/rewards
+  ✓ Write comprehensive Vitest suite in tests/combat (>=35 tests) covering all required mechanics
+  ✓ Run test suite and TypeScript checks, then iterate on any failures
+  ✓ Summarize delivered files, behaviors, and validation results
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+
+thinking
+**Implemented complete combat engine with tests**
+
+- Implemented the full combat engine in pure TypeScript, exported from [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:1).
+- Core logic includes damage calculation ([src/combat/damage.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/damage.ts:1)), wind slice combos, parry mechanics, iframe manager, and knockback/health management.
+- Added 54 focused tests in [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:1).
+- Running `npm test` passes all 82 tests (54 new combat + 28 existing beat tests).
+- Running `npm run build` fails due to an unrelated existing issue in [src/input/buffer.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/input/buffer.ts:1) involving the `.at` property, which was not modified in this work.
+- No git repository found in the current environment.
+- Next steps could include integrating the combat engine with game scenes, if desired.
+codex
+Implemented the combat engine end-to-end in pure TypeScript and exported it from [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:1).
+
+What’s in place:
+- Rhythm damage logic (`base × multiplier`): [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:123)
+- Wind Slice direction + 4-hit combo tracking + 4-perfect burst reward: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:140), [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:317)
+- Parry window detection, stagger, unparryable checks, consecutive parry counter, 4-parry heal+burst reward: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:356)
+- Iframe manager for dash/hit iframes: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:186)
+- Knockback vector logic: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:157)
+- Health management (damage, heal, clamp, death, iframe-protected hits): [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:406)
+
+Tests:
+- Added `54` combat tests in [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:1) (requirement was at least 35).
+- Includes targeted coverage for combo burst and parry reward behavior, plus iframes and edge cases (examples: [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:271), [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:374), [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:166)).
+
+Validation run:
+- `npm test` passed (`82/82` total tests, including existing suites).
+- `npm run build` still fails due pre-existing non-combat TypeScript errors in `src/input/buffer.ts` (`Array.prototype.at` target/lib mismatch), which I did not modify since you scoped ownership to `src/combat/`.
+file update:
+diff --git a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+index ae142eeb566bbda8a9d9743ddae8f4d61049beaa..7e7bf121bee84d9ee924dd8ab9ce7eab66119490
+--- a//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
++++ b//home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts
+@@ -157,6 +157,9 @@
+ 
+ export const calculateKnockback = (direction: Direction, magnitude: number): Vector2 => {
+   const force = Math.max(0, Math.abs(magnitude));
++  if (force === 0) {
++    return { x: 0, y: 0 };
++  }
+ 
+   if (direction === 'left') {
+     return { x: -force, y: 0 };
+
+tokens used
+143,593
+Implemented the combat engine end-to-end in pure TypeScript and exported it from [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:1).
+
+What’s in place:
+- Rhythm damage logic (`base × multiplier`): [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:123)
+- Wind Slice direction + 4-hit combo tracking + 4-perfect burst reward: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:140), [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:317)
+- Parry window detection, stagger, unparryable checks, consecutive parry counter, 4-parry heal+burst reward: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:356)
+- Iframe manager for dash/hit iframes: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:186)
+- Knockback vector logic: [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:157)
+- Health management (damage, heal, clamp, death, iframe-protected hits): [src/combat/index.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/src/combat/index.ts:406)
+
+Tests:
+- Added `54` combat tests in [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:1) (requirement was at least 35).
+- Includes targeted coverage for combo burst and parry reward behavior, plus iframes and edge cases (examples: [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:271), [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:374), [tests/combat/combat-engine.test.ts](/home/geni/.gemini/tmp/orch-minimal/gale-fifth-sun/tests/combat/combat-engine.test.ts:166)).
+
+Validation run:
+- `npm test` passed (`82/82` total tests, including existing suites).
+- `npm run build` still fails due pre-existing non-combat TypeScript errors in `src/input/buffer.ts` (`Array.prototype.at` target/lib mismatch), which I did not modify since you scoped ownership to `src/combat/`.
